@@ -1,0 +1,6 @@
+invoice_id,status,reason,delta_cents
+I-01,match,within_tolerance,500
+I-02,review,variance,501
+I-03,review,unknown_shipment,
+I-04,review,variance,-501
+I-05,match,within_tolerance,0
