@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { readFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test(
+  "local provider, Windows key protection, role persistence and revocation",
+  { timeout: 35000 },
+  async (t) => {
+    const key = "mock-only-" + Date.now();
+    let probe = "",
+      header = "";
+    const mock = createServer(async (req, res) => {
+      header = req.headers.authorization;
+      if (req.url === "/v1/models")
+        return res.end(
+          JSON.stringify({ data: [{ id: "planner" }, { id: "builder" }] }),
+        );
+      if (req.url === "/v1/chat/completions") {
+        let buffer = "";
+        for await (const chunk of req) buffer += chunk;
+        probe = JSON.parse(buffer);
+        return res.end(
+          JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+        );
+      }
+      res.writeHead(401);
+      res.end();
+    });
+    mock.listen(0, "127.0.0.1");
+    await once(mock, "listening");
+    const url = "http://127.0.0.1:" + mock.address().port + "/v1";
+    const dir = mkdtempSync(join(tmpdir(), "fde-model-test-"));
+    const db = join(dir, "settings.sqlite");
+    let server,
+      api,
+      revision = 0;
+    async function start() {
+      server = spawn(process.execPath, ["server.ts"], {
+        env: { ...process.env, PORT: "0", HARNESS_DB: db },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      api = String((await once(server.stdout, "data"))[0]).trim() + "/models";
+    }
+    async function stop() {
+      if (server.kill()) await once(server, "exit");
+    }
+    t.after(async () => {
+      mock.close();
+      await stop();
+      unlinkSync(db);
+      rmdirSync(dir);
+    });
+    async function post(action, fields = {}, status = 200) {
+      const res = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id: "custom", revision, ...fields }),
+      });
+      const body = await res.json();
+      assert.equal(res.status, status, body.error);
+      assert.ok(!JSON.stringify(body).includes(key));
+      if (status === 200) revision = body.revision;
+      return body;
+    }
+    await start();
+    assert.equal(
+      (await fetch(api, { headers: { origin: "https://untrusted.example" } }))
+        .status,
+      403,
+    );
+    await post("connect", { url: "http://untrusted.example/v1", key }, 400);
+    await post("connect", { url, key });
+    assert.equal(header, "Bearer " + key);
+    assert.ok(!readFileSync(db).includes(Buffer.from(key)));
+    const planner = { role: "Orchestrator", model: "planner" };
+    await post("assign", planner);
+    await post("assign", { role: "Workhorse", model: "builder" });
+    await post("assign", { ...planner, model: "invalid" }, 400);
+    await stop();
+    await start();
+    const saved = await (await fetch(api)).json();
+    assert.equal(saved.assignments.Orchestrator.model, "planner");
+    assert.equal(saved.assignments.Workhorse.model, "builder");
+    assert.equal(saved.connections[0].secret, undefined);
+    await post("test", planner);
+    assert.equal(header, "Bearer " + key);
+    assert.equal(probe.model, "planner");
+    assert.equal(probe.messages.length, 1);
+    await post("connect", { url: url + "/changed" }, 400);
+    assert.equal(header, undefined);
+    const removed = await post("remove");
+    assert.deepEqual(removed.assignments, {});
+    assert.deepEqual(removed.connections, []);
+  },
+);

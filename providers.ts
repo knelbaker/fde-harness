@@ -1,0 +1,296 @@
+import type { FastifyInstance } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+import { execFile } from "node:child_process";
+import {
+  catalog,
+  roles,
+  editable,
+  type Connection,
+  type Settings,
+  type Role,
+} from "./catalog.ts";
+
+type Stored = Omit<Connection, "hasKey"> & { secret: string };
+class Problem extends Error {}
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Problem(message);
+}
+// DPAPI binds the ciphertext to the current Windows account. Pass secrets only via stdin.
+function vault(input: string, encrypt: boolean): Promise<string> {
+  if (!input) return Promise.resolve("");
+  const script =
+    'Add-Type -AssemblyName System.Security; $ErrorActionPreference="Stop"; $s=[Console]::In.ReadToEnd(); ' +
+    (encrypt
+      ? '[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($s),$null,"CurrentUser"))'
+      : '[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($s),$null,"CurrentUser"))');
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      ["-NonInteractive", "-NoProfile", "-Command", script],
+      { timeout: 10000, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout.trim())
+          reject(
+            new Problem(
+              "Windows key storage unavailable. Use the same Windows account or reconnect.",
+            ),
+          );
+        else resolve(stdout.trim());
+      },
+    );
+    child.stdin?.on("error", () => {}).end(input);
+  });
+}
+function endpoint(id: string, url: string) {
+  const provider = catalog.find((x) => x.id === id);
+  check(provider, "Unknown provider.");
+  if (!editable(id)) return provider.url;
+  check(
+    typeof url === "string" && URL.canParse(url),
+    "Enter a valid API base URL including the version path.",
+  );
+  const u = new URL(url);
+  check(
+    !u.username &&
+      !u.password &&
+      !u.search &&
+      !u.hash &&
+      (u.protocol === "https:" ||
+        (u.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))),
+    "Use HTTPS or local HTTP without credentials, query or fragment.",
+  );
+  return u.href.replace(/\/+$/, "");
+}
+async function request(id: string, url: string, key: string, model?: string) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  let path = "/models";
+  const prompt = "Reply with the single word OK.";
+  const messages = [{ role: "user", content: prompt }];
+  let body: unknown;
+  if (id === "gemini") {
+    headers["x-goog-api-key"] = key;
+    if (model) {
+      path = "/models/" + encodeURIComponent(model) + ":generateContent";
+      body = {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 128 },
+      };
+    } else path += "?pageSize=1000";
+  } else if (id === "anthropic") {
+    headers["x-api-key"] = key;
+    headers["anthropic-version"] = "2023-06-01";
+    if (model) {
+      path = "/messages";
+      body = { model, messages, max_tokens: 128 };
+    } else path += "?limit=100";
+  } else {
+    if (key) headers.Authorization = "Bearer " + key;
+    if (model) {
+      if (id === "openai") {
+        path = "/responses";
+        body = { model, input: prompt, max_output_tokens: 128, store: false };
+      } else {
+        path = "/chat/completions";
+        body = { model, messages, max_tokens: 128 };
+      }
+    }
+  }
+  async function send(route: string) {
+    const res = await fetch(url + route, {
+      headers,
+      method: body ? "POST" : "GET",
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(model ? 60000 : 15000),
+    });
+    check(
+      res.ok,
+      "Provider returned HTTP " +
+        res.status +
+        (res.status === 401 || res.status === 403
+          ? ". Check your API key and permissions."
+          : res.status === 429
+            ? ". Check quota or retry later."
+            : ". Check your endpoint and model access."),
+    );
+    return res.json();
+  }
+  if (!model && id === "openrouter") await send("/key");
+  const data = await send(path);
+  if (model) {
+    const output =
+      id === "gemini"
+        ? data.candidates?.[0]?.content?.parts?.find(
+            (p: { text?: string }) => p.text,
+          )?.text
+        : id === "anthropic"
+          ? data.content?.find((p: { type: string }) => p.type === "text")?.text
+          : id === "openai"
+            ? data.output?.find((p: { type: string }) => p.type === "message")
+                ?.content?.[0]?.text
+            : data.choices?.[0]?.message?.content;
+    check(
+      typeof output === "string" && output.trim(),
+      "No text returned. Choose a text model or check the provider’s token limits.",
+    );
+    return [];
+  }
+  const list = id === "gemini" ? data.models : data.data;
+  check(Array.isArray(list), "Expected a model list. Check the API base URL.");
+  const names = new Set<string>();
+  for (const item of list) {
+    const name =
+      id === "gemini" ? item.name?.replace(/^models\//, "") : item.id;
+    if (
+      typeof name === "string" &&
+      name.length <= 256 &&
+      !name.includes("\n") &&
+      (!key || !name.includes(key)) &&
+      (id !== "gemini" ||
+        item.supportedGenerationMethods?.includes("generateContent"))
+    )
+      names.add(name);
+  }
+  check(names.size, "No models found. Install or enable a model first.");
+  return [...names].sort();
+}
+export function registerModels(app: FastifyInstance, db: DatabaseSync) {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS models (id INTEGER PRIMARY KEY, config TEXT NOT NULL)",
+  );
+  const row = db.prepare("SELECT config FROM models WHERE id=1").get();
+  let config: {
+    revision: number;
+    connections: Stored[];
+    assignments: Settings["assignments"];
+  } = row
+    ? JSON.parse(String(row.config))
+    : { revision: 0, connections: [], assignments: {} };
+  function view(): Settings {
+    return {
+      ...config,
+      connections: config.connections.map(({ secret, ...rest }) => ({
+        ...rest,
+        hasKey: !!secret,
+      })),
+    };
+  }
+  app.addHook("onRequest", async (req, res) => {
+    const host = req.headers.host;
+    if (
+      !host ||
+      !["localhost", "127.0.0.1"].some(
+        (h) => host === h + ":" + req.socket.localPort,
+      ) ||
+      (req.headers.origin && req.headers.origin !== "http://" + host) ||
+      req.headers["sec-fetch-site"] === "cross-site"
+    )
+      return res.code(403).send();
+    res
+      .header("Cache-Control", "no-store")
+      .header("X-Frame-Options", "DENY")
+      .header(
+        "Content-Security-Policy",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      );
+  });
+  app.get("/models", async () => view());
+  app.post<{
+    Body: {
+      id: string;
+      action: string;
+      key?: string;
+      url: string;
+      role: Role;
+      model: string;
+      revision: number;
+    };
+  }>("/models", async (req, res) => {
+    try {
+      check(
+        req.headers["content-type"]?.startsWith("application/json") && req.body,
+        "Expected JSON.",
+      );
+      const { id, action, key, url, role, model, revision } = req.body;
+      const current = () =>
+        check(
+          revision === config.revision,
+          "Settings changed. Reload before editing.",
+        );
+      current();
+      const next = structuredClone(config);
+      const saved = next.connections.find((c) => c.id === id);
+      if (action === "connect" || action === "remove") {
+        next.connections = next.connections.filter((c) => c.id !== id);
+        let models: string[] = [];
+        if (action === "connect") {
+          const base = endpoint(id, url);
+          check(
+            !key || (typeof key === "string" && /^[!-~]{1,4096}$/.test(key)),
+            "Invalid key format.",
+          );
+          const credential =
+            key ||
+            (saved?.url === base ? await vault(saved.secret, false) : "");
+          check(credential || editable(id), "Enter your API key.");
+          models = await request(id, base, credential);
+          next.connections.push({
+            id,
+            url: base,
+            models,
+            secret: await vault(credential, true),
+          });
+        } else check(saved, "Provider not connected.");
+        for (const r of roles) {
+          const a = next.assignments[r];
+          if (
+            a?.provider === id &&
+            (!models.includes(a.model) ||
+              saved?.url !== next.connections.find((c) => c.id === id)?.url)
+          )
+            delete next.assignments[r];
+        }
+      } else {
+        check(roles.includes(role), "Unknown role.");
+        if (action === "clear") delete next.assignments[role];
+        else {
+          check(
+            saved && saved.models.includes(model),
+            "Choose an available model.",
+          );
+          if (action === "test") {
+            await request(
+              id,
+              saved.url,
+              await vault(saved.secret, false),
+              model,
+            );
+            current();
+            return view();
+          }
+          check(action === "assign", "Unknown operation.");
+          next.assignments[role] = { provider: id, model };
+        }
+      }
+      current();
+      next.revision++;
+      db.prepare("INSERT OR REPLACE INTO models VALUES(1,?)").run(
+        JSON.stringify(next),
+      );
+      config = next;
+      return view();
+    } catch (e) {
+      return res
+        .code(400)
+        .send({
+          error:
+            e instanceof Problem
+              ? e.message
+              : "Could not reach the provider. Check the URL, service and network, then retry.",
+        });
+    }
+  });
+}
