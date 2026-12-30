@@ -236,8 +236,8 @@ export function Models() {
       </section>
       <p className="simnote">
         <FlaskConical />
-        Runs still use the simulation. Only a model test sends a prompt.
-        Customer documents stay local.
+        Select New run → Start live run to use these roles. Model tests and live
+        runs may incur charges. Customer documents stay local.
       </p>
       <dialog
         aria-label={role || provider?.name}
@@ -406,6 +406,12 @@ export function Models() {
                         ? "Enter a new key for the changed URL. Changing the endpoint clears its roles."
                         : "Keys are encrypted for this Windows account. Connecting requests the provider’s model list without sending a prompt."}
                     </p>
+                    {id === "ollama" && (
+                      <p className="gold">
+                        On a trusted LAN use http://host.local:11434/v1 without
+                        a key. HTTP sends prompts and outputs unencrypted.
+                      </p>
+                    )}
                     {confirm ? (
                       <>
                         <p className="gold">

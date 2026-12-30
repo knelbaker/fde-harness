@@ -98,3 +98,18 @@ test(
     assert.deepEqual(removed.connections, []);
   },
 );
+
+import { endpoint } from "./providers.ts";
+test("LAN HTTP is limited to keyless Ollama on a named local host", () => {
+  const base = "http://inference.local:11434/v1";
+  assert.equal(endpoint("ollama", base + "/"), base);
+  assert.throws(() => endpoint("ollama", base, "secret"));
+  assert.throws(() => endpoint("custom", base));
+  for (const bad of [
+    base + "?key=x",
+    base + "/extra",
+    base.replace("11434", "8000"),
+    base.replace(".local", ".example"),
+  ])
+    assert.throws(() => endpoint("ollama", bad));
+});

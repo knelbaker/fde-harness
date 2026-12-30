@@ -855,3 +855,28 @@ pre {
     animation: none;
   }
 }
+.modelTrack,
+.plan summary {
+  color: #70e4bf;
+  font:
+    12px "JetBrains Mono",
+    monospace;
+  overflow-wrap: anywhere;
+}
+.modelTrack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 16px 0;
+}
+.plan {
+  margin: 16px 0;
+  padding: 14px;
+  background: #101519;
+  border: 1px solid #2a353b;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.plan summary {
+  cursor: pointer;
+}

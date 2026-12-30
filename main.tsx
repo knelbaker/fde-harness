@@ -196,43 +196,51 @@ function Log({ r, expand }: { r: Run; expand?: () => void }) {
         )}
       </header>
       <div className="lines" ref={list}>
-        {times.map((t, i) => {
-          const cancelled = i > r.step;
-          const Icon = cancelled
-            ? Square
-            : i === 6
-              ? CircleDot
-              : i === 10 || i === 3
-                ? TriangleAlert
-                : i === 0 || i === 9
-                  ? ChevronRight
-                  : Check;
-          return (
-            <div
-              key={i}
-              className={
-                cancelled
-                  ? "grey"
-                  : (i === 10 && !!r.scores?.[0]) || (i === 12 && r.failed)
-                    ? "red"
-                    : i === 6 || i === 3
-                      ? "gold"
-                      : "green"
-              }
-            >
-              <time>{clock(t)}</time>
-              <Icon size={14} />
-              <span>
-                {cancelled ? "Run cancelled" : steps[i][1]}
-                {i === 7 ? " · $" + money(r.cents) : ""}
-                {!cancelled &&
-                  (i === 10 || i === 12) &&
-                  r.scores &&
-                  " · " + r.scores[i === 10 ? 0 : 1] + " failed"}
-              </span>
-            </div>
-          );
-        })}
+        {r.live
+          ? r.live.events.map(({ time, message }, i) => (
+              <div key={i} className="green">
+                <time>{clock(time)}</time>
+                <ChevronRight size={14} />
+                <span>{message}</span>
+              </div>
+            ))
+          : times.map((t, i) => {
+              const cancelled = i > r.step;
+              const Icon = cancelled
+                ? Square
+                : i === 6
+                  ? CircleDot
+                  : i === 10 || i === 3
+                    ? TriangleAlert
+                    : i === 0 || i === 9
+                      ? ChevronRight
+                      : Check;
+              return (
+                <div
+                  key={i}
+                  className={
+                    cancelled
+                      ? "grey"
+                      : (i === 10 && !!r.scores?.[0]) || (i === 12 && r.failed)
+                        ? "red"
+                        : i === 6 || i === 3
+                          ? "gold"
+                          : "green"
+                  }
+                >
+                  <time>{clock(t)}</time>
+                  <Icon size={14} />
+                  <span>
+                    {cancelled ? "Run cancelled" : steps[i][1]}
+                    {i === 7 ? " · $" + money(r.cents) : ""}
+                    {!cancelled &&
+                      (i === 10 || i === 12) &&
+                      r.scores &&
+                      " · " + r.scores[i === 10 ? 0 : 1] + " failed"}
+                  </span>
+                </div>
+              );
+            })}
         {r.failed &&
           r.executions?.at(-1)?.reason !== "Completed" &&
           r.executions?.length && (
@@ -295,9 +303,13 @@ function App() {
   const cents = Math.round(Number(draft) * 100),
     valid = /^\d{1,6}(\.\d{1,2})?$/.test(draft);
   const rows = r.output ?? [];
-  const failure = r.executions?.find(
-    (x) => x.reason !== "Completed" && x.reason !== "Cancelled",
-  );
+  const live = r.live;
+  const failure =
+    live && !r.failed
+      ? undefined
+      : r.executions?.findLast(
+          (x) => x.reason !== "Completed" && x.reason !== "Cancelled",
+        );
   const total = money(rows.reduce((sum, row) => sum + row.billed, 0));
   const review = rows.filter((x) => x.status === "review").length;
   function navigate(i: number, id = r.id) {
@@ -313,13 +325,23 @@ function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: action === "new" ? latest.id : r.id,
-          step: action === "new" ? latest.step : r.step,
+          id: ["new", "live"].includes(action) ? latest.id : r.id,
+          step: ["new", "live"].includes(action) ? latest.step : r.step,
           action,
+          review: r.live?.review,
           cents,
         }),
       });
-      if (!result.ok) throw Error();
+      if (!result.ok) {
+        const details = await result.json().catch(() => null);
+        if (details?.error) {
+          show("");
+          go(0);
+          warn(details.error);
+          return;
+        }
+        throw Error();
+      }
       const { id } = await result.json();
       navigate(0, id);
       edit("5.00");
@@ -356,6 +378,14 @@ function App() {
           The customer brief flags “large differences” without a dollar amount.
           How much variance should pass automatically?
         </p>
+        {live?.plan && (
+          <details className="plan" open>
+            <summary>Orchestrator · {live.review?.slice(0, 8)}</summary>
+            <p>{live.plan.question}</p>
+            <p>brief.md · “{live.plan.quote}”</p>
+            <p>{live.plan.plan}</p>
+          </details>
+        )}
         <label htmlFor="amount">Allowed variance</label>
         <div className="field">
           <span>$</span>
@@ -392,33 +422,47 @@ function App() {
       </header>
       <article>
         <h2>
-          {failure
-            ? failure.reason
-            : r.failed
-              ? "Evaluation failed"
-              : finished
-                ? "Reconciliation complete"
-                : r.cancelled
-                  ? "Run cancelled"
-                  : steps[r.step][1]}
+          {live?.paused
+            ? "Run paused"
+            : live?.error
+              ? "Workflow stopped"
+              : failure
+                ? failure.reason
+                : r.failed
+                  ? "Evaluation failed"
+                  : finished
+                    ? "Reconciliation complete"
+                    : r.cancelled
+                      ? "Run cancelled"
+                      : (live?.events.at(-1)?.message ?? steps[r.step][1])}
         </h2>
         <p>
-          {failure
-            ? "Handoff blocked. Check the execution sandbox below, then start a new run."
-            : r.failed
-              ? "Handoff blocked. Inspect the final checks for mismatches."
-              : finished
-                ? review +
-                  " of " +
-                  rows.length +
-                  " unique invoices need review. $" +
-                  total +
-                  " billed after removing duplicates."
-                : r.cancelled
-                  ? "The last recorded activity is available in this run."
-                  : "Simulation in progress. Follow the activity log for updates."}
+          {live?.paused
+            ? "Resume from the saved checkpoint. An interrupted model request may be billed twice."
+            : (live?.error ??
+              (failure
+                ? "Handoff blocked. Check the execution sandbox below, then start a new run."
+                : r.failed
+                  ? "Handoff blocked. Inspect the final checks for mismatches."
+                  : finished
+                    ? review +
+                      " of " +
+                      rows.length +
+                      " unique invoices need review. $" +
+                      total +
+                      " billed after removing duplicates."
+                    : r.cancelled
+                      ? "The last recorded activity is available in this run."
+                      : live
+                        ? "Follow live activity for model usage and test results."
+                        : "Simulation in progress. Follow the activity log for updates."))}
         </p>
         <div className="runButtons">
+          {live?.paused && !r.cancelled && (
+            <button className="primary" onClick={() => action("resume")}>
+              Resume run
+            </button>
+          )}
           {r.scores && (
             <button onClick={() => navigate(4)}>
               <ListChecks />
@@ -473,19 +517,41 @@ function App() {
       </p>
     </>,
     <>
-      <h2>reconcile.ts · simulated diff</h2>
-      <pre>
-        {r.step < 8
-          ? "Adapter changes appear during the build."
-          : (r.step >= 11
-              ? "+ if (seen.has(invoice.id)) continue\n+ seen.add(invoice.id)\n"
-              : "") +
-            "+ const limit = " +
-            r.cents +
-            "\n+ const delta = invoice.cents - shipment?.cents\n+ const review = !shipment || Math.abs(delta) " +
-            (r.step >= 11 ? ">" : ">=") +
-            " limit"}
-      </pre>
+      {live ? (
+        <>
+          <h2>Adapter history</h2>
+          {live.candidates.length === 0 && <p>Waiting for the first build.</p>}
+          {live.candidates.map((c, i) => (
+            <details
+              className="plan"
+              key={i}
+              open={i === live.candidates.length - 1}
+            >
+              <summary>
+                Build {i + 1} · {c.tests.length} model tests
+              </summary>
+              <pre>{c.adapter}</pre>
+              <pre>{JSON.stringify(c.tests, null, 2)}</pre>
+            </details>
+          ))}
+        </>
+      ) : (
+        <>
+          <h2>reconcile.ts · simulated diff</h2>
+          <pre>
+            {r.step < 8
+              ? "Adapter changes appear during the build."
+              : (r.step >= 11
+                  ? "+ if (seen.has(invoice.id)) continue\n+ seen.add(invoice.id)\n"
+                  : "") +
+                "+ const limit = " +
+                r.cents +
+                "\n+ const delta = invoice.cents - shipment?.cents\n+ const review = !shipment || Math.abs(delta) " +
+                (r.step >= 11 ? ">" : ">=") +
+                " limit"}
+          </pre>
+        </>
+      )}
     </>,
     null,
     <>
@@ -504,6 +570,43 @@ function App() {
             {money(r.cents)} accepted
           </p>
           <pre>{reportCsv}</pre>
+          {live && (
+            <>
+              <p>
+                Verify in Docker with{" "}
+                <code>node verify.ts run-{r.id}.json</code>
+              </p>
+              <a
+                className="primary"
+                download={"run-" + r.id + ".json"}
+                href={
+                  "data:application/json;charset=utf-8," +
+                  encodeURIComponent(
+                    JSON.stringify(
+                      {
+                        inputs: docs,
+                        cents: r.cents,
+                        plan: live.plan,
+                        approval: live.approval,
+                        frozen: live.frozen,
+                        build: live.candidates.at(-1),
+                        rows,
+                        instructions:
+                          "From this repository with Docker and node:24-alpine, run node verify.ts run-" +
+                          r.id +
+                          ".json",
+                      },
+                      null,
+                      2,
+                    ),
+                  )
+                }
+              >
+                <Download />
+                Download handoff
+              </a>{" "}
+            </>
+          )}
           <a
             className="primary"
             download={"run-" + r.id + ".csv"}
@@ -521,7 +624,7 @@ function App() {
             ? "Execution failed. See Overview for sandbox diagnostics."
             : r.failed
               ? "Final checks failed. See Evaluations."
-              : "Complete a run to generate the simulated handoff."}
+              : "Complete a run to generate the handoff."}
         </p>
       )}
     </>,
@@ -636,7 +739,8 @@ function App() {
                     <GitBranch /> Run #{num(r.id)}
                     <span>·</span>
                     <Box />
-                    Simulation<span>·</span>
+                    {live ? "Live models" : "Simulation"}
+                    <span>·</span>
                     <Clock3 />
                     {clock(r.times[0])}
                   </div>
@@ -650,6 +754,16 @@ function App() {
               {page === 0 ? (
                 <>
                   <Pipeline r={r} />
+                  {live && (
+                    <div className="modelTrack">
+                      <span>ORCH / {live.assignments.Orchestrator?.model}</span>
+                      <span>WORK / {live.assignments.Workhorse?.model}</span>
+                      <span>{live.calls.length} / 4 calls</span>
+                      {live.frozen && (
+                        <span>LOCK / {live.frozen.slice(0, 10)}</span>
+                      )}
+                    </div>
+                  )}
                   <div className="split">
                     {pending ? decision : outcome}
                     <Log r={r} expand={() => show("Activity log")} />
@@ -696,7 +810,12 @@ function App() {
                     {r.executions?.map((x, i) => (
                       <div className="execution" key={i}>
                         <span>
-                          {i === 0 ? "Initial" : "Repair"} / {x.suite}
+                          {live
+                            ? "Execution " + (i + 1)
+                            : i === 0
+                              ? "Initial"
+                              : "Repair"}{" "}
+                          / {x.suite}
                         </span>
                         <strong
                           className={
@@ -757,6 +876,7 @@ function App() {
               {modal === "Review plan" && (
                 <>
                   <h2>Invoice reconciliation</h2>
+                  {live?.plan && <p>{live.plan.plan}</p>}
                   <ol>
                     <li>
                       Convert carrier dollars to cents and count each invoice ID
@@ -785,7 +905,7 @@ function App() {
                   <>
                     <p>
                       Run #{num(latest.id)} is {status(latest).toLowerCase()}.
-                      Finish or cancel it before starting another simulation.
+                      Finish or cancel it before starting another run.
                     </p>
                     <footer>
                       <button
@@ -814,6 +934,16 @@ function App() {
                     <button className="primary" onClick={() => action("new")}>
                       <Play />
                       Start simulation
+                    </button>
+                    <h2>Live workflow</h2>
+                    <p>
+                      Sends the synthetic brief, CSVs and public feedback to
+                      assigned models. Up to four billable calls. Requires
+                      Docker and both roles in Models.
+                    </p>
+                    <button className="primary" onClick={() => action("live")}>
+                      <Play />
+                      Start live run
                     </button>
                   </>
                 ))}
@@ -864,11 +994,11 @@ function App() {
               )}
               {modal === "Workspace settings" && (
                 <>
-                  <h2>Local simulation</h2>
+                  <h2>Local harness</h2>
                   <p>
-                    Northline Freight · SQLite storage · Scripted agent.
-                    Provider connections and model tests use the endpoints
-                    configured in Models.
+                    Northline Freight · SQLite storage · Simulation or live
+                    models. Provider connections and model tests use the
+                    endpoints configured in Models.
                   </p>
                   <button
                     onClick={() => {

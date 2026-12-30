@@ -41,7 +41,7 @@ function vault(input: string, encrypt: boolean): Promise<string> {
     child.stdin?.on("error", () => {}).end(input);
   });
 }
-function endpoint(id: string, url: string) {
+export function endpoint(id: string, url: string, key = "") {
   const provider = catalog.find((x) => x.id === id);
   check(provider, "Unknown provider.");
   if (!editable(id)) return provider.url;
@@ -57,17 +57,33 @@ function endpoint(id: string, url: string) {
       !u.hash &&
       (u.protocol === "https:" ||
         (u.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))),
-    "Use HTTPS or local HTTP without credentials, query or fragment.",
+          (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
+            (id === "ollama" &&
+              !key &&
+              /^[a-z0-9-]+\.local$/.test(u.hostname) &&
+              u.port === "11434" &&
+              /^\/v1\/?$/.test(u.pathname))))),
+    "Use HTTPS or loopback HTTP. Only keyless Ollama supports http://host.local:11434/v1.",
   );
   return u.href.replace(/\/+$/, "");
 }
-async function request(id: string, url: string, key: string, model?: string) {
+export async function request(
+  id: string,
+  url: string,
+  key: string,
+  model?: string,
+  task?: {
+    prompt: string;
+    signal: AbortSignal;
+    accept: (text: string, tokens: number | null, cost: number | null) => void;
+  },
+) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
   let path = "/models";
-  const prompt = "Reply with the single word OK.";
+  const limit = task ? 4096 : id === "ollama" ? 512 : 128;
+  const prompt = task?.prompt ?? "Reply with the single word OK.";
   const messages = [{ role: "user", content: prompt }];
   let body: unknown;
   if (id === "gemini") {
@@ -76,7 +92,7 @@ async function request(id: string, url: string, key: string, model?: string) {
       path = "/models/" + encodeURIComponent(model) + ":generateContent";
       body = {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 128 },
+        generationConfig: { maxOutputTokens: limit },
       };
     } else path += "?pageSize=1000";
   } else if (id === "anthropic") {
@@ -84,17 +100,17 @@ async function request(id: string, url: string, key: string, model?: string) {
     headers["anthropic-version"] = "2023-06-01";
     if (model) {
       path = "/messages";
-      body = { model, messages, max_tokens: 128 };
+      body = { model, messages, max_tokens: limit };
     } else path += "?limit=100";
   } else {
     if (key) headers.Authorization = "Bearer " + key;
     if (model) {
       if (id === "openai") {
         path = "/responses";
-        body = { model, input: prompt, max_output_tokens: 128, store: false };
+        body = { model, input: prompt, max_output_tokens: limit, store: false };
       } else {
         path = "/chat/completions";
-        body = { model, messages, max_tokens: 128 };
+        body = { model, messages, max_tokens: limit };
       }
     }
   }
@@ -104,7 +120,7 @@ async function request(id: string, url: string, key: string, model?: string) {
       method: body ? "POST" : "GET",
       body: JSON.stringify(body),
       redirect: "error",
-      signal: AbortSignal.timeout(model ? 60000 : 15000),
+      signal: task?.signal ?? AbortSignal.timeout(model ? 60000 : 15000),
     });
     check(
       res.ok,
@@ -136,6 +152,22 @@ async function request(id: string, url: string, key: string, model?: string) {
       typeof output === "string" && output.trim(),
       "No text returned. Choose a text model or check the provider’s token limits.",
     );
+    if (task) {
+      check(
+        output.length <= 32000 && (!key || !output.includes(key)),
+        "Invalid provider output.",
+      );
+      const u = data.usage;
+      const tokens =
+        u?.total_tokens ??
+        data.usageMetadata?.totalTokenCount ??
+        u?.input_tokens + u?.output_tokens;
+      task.accept(
+        output,
+        Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null,
+        Number.isFinite(u?.cost) && u.cost >= 0 ? u.cost : null,
+      );
+    }
     return [];
   }
   const list = id === "gemini" ? data.models : data.data;
@@ -227,7 +259,7 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
         next.connections = next.connections.filter((c) => c.id !== id);
         let models: string[] = [];
         if (action === "connect") {
-          const base = endpoint(id, url);
+          const base = endpoint(id, url, key);
           check(
             !key || (typeof key === "string" && /^[!-~]{1,4096}$/.test(key)),
             "Invalid key format.",
@@ -283,14 +315,46 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
       config = next;
       return view();
     } catch (e) {
-      return res
-        .code(400)
-        .send({
-          error:
-            e instanceof Problem
-              ? e.message
-              : "Could not reach the provider. Check the URL, service and network, then retry.",
-        });
+      return res.code(400).send({
+        error:
+          e instanceof Problem
+            ? e.message
+            : "Could not reach the provider. Check the URL, service and network, then retry.",
+      });
     }
   });
+  return {
+    settings: view,
+    async generate(
+      revision: number,
+      role: Role,
+      prompt: string,
+      signal: AbortSignal,
+    ) {
+      const assignment = config.assignments[role];
+      const c = config.connections.find((x) => x.id === assignment?.provider);
+      if (!assignment || !c || config.revision !== revision)
+        throw Error("Model settings changed. Start a new run.");
+      const key = await vault(c.secret, false);
+      if (config.revision !== revision)
+        throw Error("Model settings changed. Start a new run.");
+      let result!: { text: string; tokens: number | null; cost: number | null };
+      try {
+        await request(c.id, c.url, key, assignment.model, {
+          prompt,
+          signal,
+          accept(text, tokens, cost) {
+            result = { text, tokens, cost };
+          },
+        });
+        return result;
+      } catch (e) {
+        throw Error(
+          e instanceof Problem
+            ? e.message
+            : "Provider request failed or exceeded its time budget.",
+        );
+      }
+    },
+  };
 }

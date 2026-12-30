@@ -14,7 +14,9 @@ import { steps, waiting, done, status, type Run } from "./engine.ts";
 
 const app = Fastify();
 const db = new DatabaseSync(process.env.HARNESS_DB || "dashboard.sqlite");
-registerModels(app, db);
+const models = registerModels(app, db);
+import { advance, approve, event, initialize, type Live } from "./live.ts";
+import { execute } from "./sandbox.ts";
 db.exec(
   "CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY,data TEXT NOT NULL)",
 );
@@ -36,7 +38,11 @@ function snapshot() {
       docs,
       runs: runs.map(({ evaluations, ...r }) => ({
         ...r,
-        output: evaluations?.[1]?.rows,
+        output: r.live
+          ? status(r) === "Completed"
+            ? evaluations?.at(-1)?.rows
+            : undefined
+          : evaluations?.[1]?.rows,
       })),
     }) +
     "\n\n"
@@ -52,13 +58,21 @@ function persist(run: Run, reconstructed = false) {
   for (const client of clients) client.write(snapshot());
 }
 for (const run of runs) if (!run.inputs) persist(run, true);
-function create(step = 0, start = Date.now(), cents = 500) {
+for (const r of runs)
+  if (r.live && status(r) === "Running") {
+    r.live.paused = true;
+    event(r, "Interrupted · awaiting explicit resume");
+    persist(r);
+  }
+function create(step = 0, start = Date.now(), cents = 500, live?: Live) {
   const run = {
     id: (runs[0]?.id ?? 0) + 1,
+    live,
     cents,
     step,
     times: steps.slice(0, step + 1).map((_, i) => start + i * 2400),
   };
+  if (live) event(run, "Isolation verified · discovery started", 2);
   runs.unshift(run);
   persist(run, step >= 10);
 }
@@ -72,6 +86,24 @@ let active: AbortController | undefined;
 let replay: AbortController | undefined;
 setInterval(async () => {
   const run = runs[0];
+  if (run.live) {
+    if (active || status(run) !== "Running") return;
+    active = new AbortController();
+    try {
+      await advance(run, models.generate, active.signal, () => persist(run));
+    } catch (e) {
+      if (!run.cancelled) {
+        run.failed = true;
+        run.live.error =
+          e instanceof Error ? e.message : "Live workflow stopped.";
+        event(run, run.live.error);
+      }
+    } finally {
+      active = undefined;
+      persist(run);
+    }
+    return;
+  }
   if (
     !active &&
     status(run) === "Running" &&
@@ -110,7 +142,11 @@ app.post<{ Params: { id: string }; Body: { initial: boolean } }>(
   "/runs/:id/evaluations",
   async (req, res) => {
     const r = runs.find((x) => x.id === Number(req.params.id));
-    if (!r || !r.evaluations?.some((a) => a.initial === req.body?.initial))
+    if (
+      !r ||
+      r.live ||
+      !r.evaluations?.some((a) => a.initial === req.body?.initial)
+    )
       return res.code(409).send();
     if (replay) return res.code(409).send();
     const controller = (replay = new AbortController());
@@ -137,47 +173,90 @@ app.get("/events", (_req, res) => {
   res.raw.write(snapshot());
   res.raw.on("close", () => clients.delete(res.raw));
 });
-app.post<{ Body: { id: number; step: number; action: string; cents: number } }>(
-  "/action",
-  (req, res) => {
-    if (
-      !req.headers["content-type"]?.startsWith("application/json") ||
-      !req.body
-    )
-      return res.code(400).send();
-    const { id, step, action, cents } = req.body;
-    const r = runs[0];
-    if (r.id !== id || r.step !== step) return res.code(409).send();
-    if (
-      action === "new" &&
-      ["Completed", "Cancelled", "Failed"].includes(status(r))
-    )
-      create();
-    else if (
-      action === "cancel" &&
-      !r.failed &&
-      !r.cancelled &&
-      r.step < done
-    ) {
-      r.cancelled = Date.now();
-      active?.abort();
+app.post<{
+  Body: {
+    id: number;
+    step: number;
+    action: string;
+    cents: number;
+    review?: string;
+  };
+}>("/action", async (req, res) => {
+  if (!req.headers["content-type"]?.startsWith("application/json") || !req.body)
+    return res.code(400).send();
+  const { id, step, action, cents } = req.body;
+  const r = runs[0];
+  if (r.id !== id || r.step !== step) return res.code(409).send();
+  if (
+    action === "live" &&
+    ["Completed", "Cancelled", "Failed"].includes(status(r))
+  ) {
+    if (active) return res.code(409).send();
+    active = new AbortController();
+    try {
+      const live = initialize(models.settings());
+      const { execution } = await execute(
+        'console.log("[]")',
+        docs,
+        0,
+        "Public",
+        active.signal,
+      );
+      if (execution.reason !== "Completed")
+        throw Error(
+          execution.reason +
+            ". Start Docker with node:24-alpine before using live mode.",
+        );
+      if (models.settings().revision !== live.revision)
+        throw Error("Model settings changed. Retry.");
+      create(0, Date.now(), 500, live);
+    } catch (e) {
+      return res
+        .code(400)
+        .send({ error: e instanceof Error ? e.message : "Preflight failed." });
+    } finally {
+      active = undefined;
+    }
+  } else if (
+    action === "resume" &&
+    r.live?.paused &&
+    !r.cancelled &&
+    !r.failed
+  ) {
+    r.live.paused = false;
+    event(r, "Operator resumed checkpoint");
+    persist(r);
+  } else if (
+    !active &&
+    action === "new" &&
+    ["Completed", "Cancelled", "Failed"].includes(status(r))
+  )
+    create();
+  else if (action === "cancel" && !r.failed && !r.cancelled && r.step < done) {
+    r.cancelled = Date.now();
+    if (r.live) event(r, "Run cancelled");
+    active?.abort();
+    persist(r);
+  } else if (
+    action === "approve" &&
+    !r.cancelled &&
+    r.step === waiting &&
+    Number.isSafeInteger(cents) &&
+    cents >= 0 &&
+    cents <= 99999999
+  ) {
+    if (r.live) {
+      if (!approve(r, req.body.review, cents)) return res.code(409).send();
       persist(r);
-    } else if (
-      action === "approve" &&
-      !r.cancelled &&
-      r.step === waiting &&
-      Number.isSafeInteger(cents) &&
-      cents >= 0 &&
-      cents <= 99999999
-    ) {
-      r.cents = cents;
-      r.step++;
-      r.times.push(Date.now());
-      persist(r);
-    } else return res.code(400).send();
-    return { id: runs[0].id };
-  },
-);
+      return { id: r.id };
+    }
+    r.cents = cents;
+    r.step++;
+    r.times.push(Date.now());
+    persist(r);
+  } else return res.code(400).send();
+  return { id: runs[0].id };
+});
 app.get("/", (_, reply) =>
   reply.type("text/html").send(readFileSync("dist/index.html")),
 );
