@@ -100,11 +100,32 @@ test(
 );
 
 import { endpoint } from "../src/server/providers.ts";
-test("LAN HTTP is limited to keyless Ollama on a named local host", () => {
+test("LAN HTTP is limited to keyless Ollama on .local or private IPv4 hosts", () => {
   const base = "http://inference.local:11434/v1";
   assert.equal(endpoint("ollama", base + "/"), base);
   assert.throws(() => endpoint("ollama", base, "secret"));
   assert.throws(() => endpoint("custom", base));
+  for (const host of [
+    "10.0.0.1",
+    "172.16.0.1",
+    "172.31.255.254",
+    "192.168.1.2",
+  ]) {
+    const url = "http://" + host + ":11434/v1";
+    assert.equal(endpoint("ollama", url), url);
+    assert.throws(() => endpoint("ollama", url, "secret"));
+    assert.throws(() => endpoint("custom", url));
+  }
+  for (const host of [
+    "172.15.0.1",
+    "172.32.0.1",
+    "192.169.0.1",
+    "169.254.169.254",
+    "10.0.0.1.example",
+    "192.0.2.1",
+  ]) {
+    assert.throws(() => endpoint("ollama", "http://" + host + ":11434/v1"));
+  }
   for (const bad of [
     base + "?key=x",
     base + "/extra",

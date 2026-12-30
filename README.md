@@ -60,7 +60,7 @@ New runs save inputs, sandbox diagnostics and completed attempts in SQLite. Seed
 
 ## Connect models
 
-1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS, with one exception for keyless Ollama on a trusted LAN at `http://host.local:11434/v1`. HTTP exposes prompts and responses to network observers. Never use sensitive inputs. For CLI trials, set `FDE_OLLAMA_URL` to the same base URL.
+1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS, with one exception for keyless Ollama on a trusted LAN at `http://host.local:11434/v1`. If WSL cannot resolve the name, substitute the private IPv4 address of your server, keeping the same port and path. HTTP exposes prompts and responses to network observers. Never use sensitive inputs. For CLI trials, set `FDE_OLLAMA_URL` to the same base URL.
 2. Select Assign model under Orchestrator or Workhorse. Filter by model ID and select a text generation model. Both roles can share a model or use different providers.
 3. Optionally select Test model. This sends a fixed request for the word OK and may incur provider charges. Listing a model does not guarantee it supports text generation. Save role persists the selection independently of testing.
 4. Use Manage to refresh the model list, replace a key or disconnect. Removing a provider clears its assignments.

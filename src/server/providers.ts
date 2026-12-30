@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
+import { isIPv4 } from "node:net";
 import {
   catalog,
   roles,
@@ -41,6 +42,14 @@ function vault(input: string, encrypt: boolean): Promise<string> {
     child.stdin?.on("error", () => {}).end(input);
   });
 }
+function lanHost(host: string) {
+  if (/^[a-z0-9-]+\.local$/.test(host)) return true;
+  if (!isIPv4(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return (
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  );
+}
 export function endpoint(id: string, url: string, key = "") {
   const provider = catalog.find((x) => x.id === id);
   check(provider, "Unknown provider.");
@@ -60,10 +69,10 @@ export function endpoint(id: string, url: string, key = "") {
           (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
             (id === "ollama" &&
               !key &&
-              /^[a-z0-9-]+\.local$/.test(u.hostname) &&
+              lanHost(u.hostname) &&
               u.port === "11434" &&
               /^\/v1\/?$/.test(u.pathname))))),
-    "Use HTTPS or loopback HTTP. Only keyless Ollama supports http://host.local:11434/v1.",
+    "Use HTTPS or loopback HTTP. Keyless Ollama also accepts a .local host or private IPv4 address on port 11434 at /v1.",
   );
   return u.href.replace(/\/+$/, "");
 }
