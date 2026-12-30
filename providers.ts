@@ -41,7 +41,7 @@ function vault(input: string, encrypt: boolean): Promise<string> {
     child.stdin?.on("error", () => {}).end(input);
   });
 }
-function endpoint(id: string, url: string) {
+export function endpoint(id: string, url: string, key = "") {
   const provider = catalog.find((x) => x.id === id);
   check(provider, "Unknown provider.");
   if (!editable(id)) return provider.url;
@@ -57,8 +57,13 @@ function endpoint(id: string, url: string) {
       !u.hash &&
       (u.protocol === "https:" ||
         (u.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))),
-    "Use HTTPS or local HTTP without credentials, query or fragment.",
+          (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
+            (id === "ollama" &&
+              !key &&
+              /^[a-z0-9-]+\.local$/.test(u.hostname) &&
+              u.port === "11434" &&
+              /^\/v1\/?$/.test(u.pathname))))),
+    "Use HTTPS or loopback HTTP. Only keyless Ollama supports http://host.local:11434/v1.",
   );
   return u.href.replace(/\/+$/, "");
 }
@@ -77,7 +82,7 @@ export async function request(
     "Content-Type": "application/json",
   };
   let path = "/models";
-  const limit = task ? 4096 : 128;
+  const limit = task ? 4096 : id === "ollama" ? 512 : 128;
   const prompt = task?.prompt ?? "Reply with the single word OK.";
   const messages = [{ role: "user", content: prompt }];
   let body: unknown;
@@ -254,7 +259,7 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
         next.connections = next.connections.filter((c) => c.id !== id);
         let models: string[] = [];
         if (action === "connect") {
-          const base = endpoint(id, url);
+          const base = endpoint(id, url, key);
           check(
             !key || (typeof key === "string" && /^[!-~]{1,4096}$/.test(key)),
             "Invalid key format.",

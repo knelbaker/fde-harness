@@ -9,7 +9,7 @@ import {
   readPlan,
   type Candidate,
 } from "./live.ts";
-import { request } from "./providers.ts";
+import { endpoint, request } from "./providers.ts";
 import { execute } from "./sandbox.ts";
 
 export const scenarios = ["northline", "harbor"] as const;
@@ -139,7 +139,11 @@ export async function trial(
       cost: null,
     };
     usage.push(entry);
-    await request("custom", "http://127.0.0.1:11434/v1", "", model, {
+    const base = endpoint(
+      "ollama",
+      process.env.FDE_OLLAMA_URL ?? "http://127.0.0.1:11434/v1",
+    );
+    await request("ollama", base, "", model, {
       prompt,
       signal: AbortSignal.any([
         deadline,
