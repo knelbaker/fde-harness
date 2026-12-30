@@ -1,4 +1,4 @@
-import { report, type State, type Run } from "./engine.ts";
+import { report, type State, type Run } from "../shared/engine.ts";
 type Docs = State["docs"];
 type Row = ReturnType<typeof report>[number];
 type Field = { name: string; expected: string; actual: string };
@@ -85,8 +85,15 @@ export function grade(
   cents: number,
   actual: Row[],
   suite: Result["suite"],
+  policyMode: "absolute" | "overcharge" = "absolute",
 ): Result[] {
   const expected = reference(docs, cents);
+  if (policyMode === "overcharge")
+    for (const row of expected)
+      if (row.delta !== null && row.delta < 0) {
+        row.status = "match";
+        row.reason = "within_tolerance";
+      }
   const results: Result[] = [];
   function add(
     id: string,
@@ -134,7 +141,9 @@ export function grade(
       ? "Only return invoices present in the input."
       : e.delta === null
         ? "Missing shipments always require review and a blank delta."
-        : "Accept an absolute difference of " +
+        : (policyMode === "absolute"
+            ? "Accept an absolute difference of "
+            : "Accept discounts and overcharges of ") +
           cents +
           " cents or less. " +
           (e.status === "match"

@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { report } from "../engine.ts";
+import { report } from "../src/shared/engine.ts";
 
 const spawn = childProcess.spawn;
 export const containers = new Map();

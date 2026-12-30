@@ -1,6 +1,8 @@
 # FDE Harness
 
-A local simulation of an engineer reviewing and shipping a freight invoice integration. Requires Node.js 24 and npm. For fresh evaluations, start a local Docker Engine with Linux containers and cgroup v2 (Docker Desktop on Windows).
+[One-minute demo and paired benchmark](evidence/README.md) · [Raw synthetic trials](evidence/scripted.jsonl)
+
+A local workbench for building and verifying a freight invoice integration with a human approval gate. Requires Node.js 24 and npm. For fresh evaluations, start a local Docker Engine with Linux containers and cgroup v2 (Docker Desktop on Windows).
 
 ```sh
 npm ci
@@ -10,13 +12,33 @@ npm run dev
 
 Open the loopback URL printed in the terminal. The dev command builds once and starts the server. After editing the frontend, run `npm run build` and refresh. Run `npm test` for the fixture and isolated server tests.
 
+## Repository map
+
+| Directory | Contents |
+| --- | --- |
+| [src/client](src/client) | React dashboard, model settings and evaluation inspector |
+| [src/server](src/server) | Fastify API, SQLite storage, providers, sandbox and grader |
+| [src/shared](src/shared) | Run state, simulation logic and model catalog |
+| [src/cli](src/cli) | Benchmark and handoff verification commands |
+| [test](test) | Unit tests, integration tests and Docker test double |
+| [scenarios](scenarios) and [checks](checks) | Synthetic customer inputs and public expectations |
+| [evidence](evidence) and [docs](docs/PLAN.md) | Reproducible results and original build plan |
+
 ## Try the workflow
 
 Open the customer brief with **View source**, return to Overview and choose **Review plan**. Approve $5.00 to see the duplicate check fail and the simulated repair complete. Open Handoff to download five unique rows, three flagged for review. Start a new run at $5.01 and compare it with the previous run. Only the unknown shipment should need review.
 
 Ctrl+K searches pages, files and runs. One run can be active at a time. The SQLite file stores step timestamps and approved thresholds. Unsubmitted edits are temporary. Set PORT or HARNESS_DB to override the defaults.
 
-The source documents are synthetic. Build activity and repair are scripted. The harness runs a bundled TypeScript adapter in Docker and uses its graded output for the CSV. Assigning models does not generate new adapters.
+The source documents are synthetic. Simulation uses scripted builds and repairs. The harness runs a bundled TypeScript adapter in Docker and uses its graded output for the CSV. Choose live mode explicitly to use assigned models.
+
+## Live workflow
+
+Finish or cancel the active run. Assign both roles under Models, then select **New run → Start live run**. A disposable Docker probe must pass before discovery. The orchestrator receives synthetic source files and returns a question, a quote from the brief and a plan. Approval locks the run, inputs, model settings revision, plan and inclusive cents threshold.
+
+The workhorse returns a Node 24 TypeScript adapter and declarative public status tests. The host checks those assertions alongside an independent grader. Only public errors go back for up to two repairs. A SHA-256 digest locks the build before held-out execution. Inspect source under Changes and grader evidence under Evaluations. Successful runs export a JSON handoff containing the source, tests, public inputs, policy, report and rerun instructions. Reproduce it with `npm run verify -- run-4.json` using the downloaded filename. Review generated code before reuse. The digest detects changes to the build and does not authenticate a bundle.
+
+Each live run permits four provider calls including discovery, each capped at 60 seconds (300 for Ollama) and 4,096 requested output tokens. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
 
 ## Execution sandbox
 
@@ -38,7 +60,7 @@ New runs save inputs, sandbox diagnostics and completed attempts in SQLite. Seed
 
 ## Connect models
 
-1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS.
+1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS, with one exception for keyless Ollama on a trusted LAN at `http://host.local:11434/v1`. HTTP exposes prompts and responses to network observers. Never use sensitive inputs. For CLI trials, set `FDE_OLLAMA_URL` to the same base URL.
 2. Select Assign model under Orchestrator or Workhorse. Filter by model ID and select a text generation model. Both roles can share a model or use different providers.
 3. Optionally select Test model. This sends a fixed request for the word OK and may incur provider charges. Listing a model does not guarantee it supports text generation. Save role persists the selection independently of testing.
 4. Use Manage to refresh the model list, replace a key or disconnect. Removing a provider clears its assignments.

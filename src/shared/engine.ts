@@ -17,6 +17,7 @@ export const steps = [
 export const waiting = 6,
   done = steps.length - 1;
 export type Run = {
+  live?: import("../server/live.ts").Live;
   id: number;
   step: number;
   cents: number;
@@ -24,14 +25,15 @@ export type Run = {
   cancelled?: number;
   scores?: number[];
   failed?: boolean;
-  executions?: import("./sandbox.ts").Execution[];
-  evaluations?: import("./grader.ts").Attempt[];
+  executions?: import("../server/sandbox.ts").Execution[];
+  evaluations?: import("../server/grader.ts").Attempt[];
   inputs?: State["docs"];
   output?: ReturnType<typeof report>;
 };
 export type State = { runs: Run[]; docs: Record<string, string> };
 export function status(r: Run) {
   if (r.cancelled) return "Cancelled";
+  if (r.live?.paused) return "Paused";
   if (r.failed) return "Failed";
   if (r.step === done) return "Completed";
   return r.step === waiting ? "Awaiting approval" : "Running";

@@ -14,8 +14,8 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from "lucide-react";
-import type { Attempt } from "./grader.ts";
-import type { Run } from "./engine.ts";
+import type { Attempt } from "../server/grader.ts";
+import type { Run } from "../shared/engine.ts";
 import "./evaluations.css";
 
 type Props = {
@@ -53,7 +53,7 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
     return () => {
       active = false;
     };
-  }, [url, count]);
+  }, [url, count, r.step, r.failed]);
   const n = index ?? attempts.length - 1;
   const attempt = replay ?? attempts[n];
   const padded = (id: number) => String(id).padStart(3, "0");
@@ -130,7 +130,7 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
             )}
           </div>
         </div>
-        {attempt && (
+        {attempt && !r.live && (
           <button className="primary" disabled={busy} onClick={repeat}>
             <RefreshCw />
             {busy ? "Running…" : "Re-run tests"}
@@ -198,7 +198,11 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
                   onClick={() => select(i)}
                 >
                   <i className={bad ? "red" : "green"} />
-                  {a.initial ? "Initial build" : "After repair"}
+                  {r.live
+                    ? "Evaluation " + (i + 1)
+                    : a.initial
+                      ? "Initial build"
+                      : "After repair"}
                   <small className={bad ? "red" : "green"}>
                     {bad ? bad + " failed" : "Passed"}
                   </small>

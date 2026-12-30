@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Run, State } from "./engine.ts";
+import type { Run, State } from "../shared/engine.ts";
 
 export const image = "node:24-alpine";
 export type Execution = {

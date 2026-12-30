@@ -5,8 +5,8 @@ import { once } from "node:events";
 import { readFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { report, done, waiting } from "./engine.ts";
-import { capture, grade, heldOut, reference } from "./grader.ts";
+import { report, done, waiting } from "../src/shared/engine.ts";
+import { capture, grade, heldOut, reference } from "../src/server/grader.ts";
 
 test("public reference matches the fixture and exposes both initial defects", () => {
   const docs = Object.fromEntries(
@@ -104,7 +104,7 @@ test(
     async function launch() {
       child = spawn(
         process.execPath,
-        ["--import", "./test/docker-double.mjs", "server.ts"],
+        ["--import", "./test/docker-double.mjs", "src/server/server.ts"],
         {
           env: { ...process.env, PORT: "0", HARNESS_DB: db },
           stdio: ["ignore", "pipe", "inherit"],
@@ -199,7 +199,7 @@ test(
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "fde-"));
     const db = join(dir, "test.sqlite");
-    const child = spawn(process.execPath, ["server.ts"], {
+    const child = spawn(process.execPath, ["src/server/server.ts"], {
       env: { ...process.env, PORT: "0", HARNESS_DB: db, PATH: dir },
       stdio: ["ignore", "pipe", "inherit"],
     });

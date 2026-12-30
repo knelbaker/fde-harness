@@ -40,7 +40,7 @@ test(
       api,
       revision = 0;
     async function start() {
-      server = spawn(process.execPath, ["server.ts"], {
+      server = spawn(process.execPath, ["src/server/server.ts"], {
         env: { ...process.env, PORT: "0", HARNESS_DB: db },
         stdio: ["ignore", "pipe", "inherit"],
       });
@@ -98,3 +98,18 @@ test(
     assert.deepEqual(removed.connections, []);
   },
 );
+
+import { endpoint } from "../src/server/providers.ts";
+test("LAN HTTP is limited to keyless Ollama on a named local host", () => {
+  const base = "http://inference.local:11434/v1";
+  assert.equal(endpoint("ollama", base + "/"), base);
+  assert.throws(() => endpoint("ollama", base, "secret"));
+  assert.throws(() => endpoint("custom", base));
+  for (const bad of [
+    base + "?key=x",
+    base + "/extra",
+    base.replace("11434", "8000"),
+    base.replace(".local", ".example"),
+  ])
+    assert.throws(() => endpoint("ollama", bad));
+});
