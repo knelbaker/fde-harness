@@ -1,4 +1,4 @@
-import { report, type State, type Run } from "./engine.ts";
+import { report, type State, type Run } from "../shared/engine.ts";
 type Docs = State["docs"];
 type Row = ReturnType<typeof report>[number];
 type Field = { name: string; expected: string; actual: string };

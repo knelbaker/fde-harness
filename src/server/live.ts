@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { done, waiting, type Run, type State } from "./engine.ts";
-import type { Settings, Role } from "./catalog.ts";
+import { done, waiting, type Run, type State } from "../shared/engine.ts";
+import type { Settings, Role } from "../shared/catalog.ts";
 import { grade, heldOut, type Attempt } from "./grader.ts";
 import { execute } from "./sandbox.ts";
 import type { registerModels } from "./providers.ts";

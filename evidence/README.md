@@ -18,7 +18,7 @@ Run the following from the root of a clean checkout with Node 24.
 ```sh
 npm ci
 npm run --silent bench > trials.jsonl
-node --test benchmark.test.mjs
+node --test test/benchmark.test.mjs
 ```
 
 The command streams one JSON record per trial to stdout and aggregate metrics to stderr. The test regenerates all 20 records, compares everything except elapsed time, then independently scores the recorded output rows. Use seeds 1–5 per customer. Order alternates by seed. Both arms receive the same public inputs, answer, output schema, test contract and budget. Discovery is scored before revealing the answer by validating a question about tolerance and an exact brief quote. This is a heuristic.

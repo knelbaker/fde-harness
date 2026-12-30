@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advance, approve, initialize, readPlan } from "./live.ts";
-import { fixture } from "./attempts.ts";
+import { advance, approve, initialize, readPlan } from "../src/server/live.ts";
+import { fixture } from "../src/server/attempts.ts";
 import { readFileSync } from "node:fs";
-import { containers } from "./test/docker-double.mjs";
-import { done } from "./engine.ts";
+import { containers } from "./docker-double.mjs";
+import { done } from "../src/shared/engine.ts";
 const inputs = Object.fromEntries(
   ["brief.md", "invoices.csv", "shipments.csv"].map((x) => [
     x,
@@ -134,7 +134,7 @@ test(
     provider.listen(0, "127.0.0.1");
     await once(provider, "listening");
     async function start() {
-      server = spawn(process.execPath, [...docker, "server.ts"], {
+      server = spawn(process.execPath, [...docker, "src/server/server.ts"], {
         env: { ...process.env, PORT: "0", HARNESS_DB: join(dir, "db.sqlite") },
         stdio: ["ignore", "pipe", "inherit"],
       });
@@ -227,7 +227,7 @@ test(
       }),
     );
     assert.match(
-      String(execFileSync(process.execPath, [...docker, "verify.ts", file])),
+      String(execFileSync(process.execPath, [...docker, "src/cli/verify.ts", file])),
       /reproduced/,
     );
   },

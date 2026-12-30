@@ -17,7 +17,7 @@ export const steps = [
 export const waiting = 6,
   done = steps.length - 1;
 export type Run = {
-  live?: import("./live.ts").Live;
+  live?: import("../server/live.ts").Live;
   id: number;
   step: number;
   cents: number;
@@ -25,8 +25,8 @@ export type Run = {
   cancelled?: number;
   scores?: number[];
   failed?: boolean;
-  executions?: import("./sandbox.ts").Execution[];
-  evaluations?: import("./grader.ts").Attempt[];
+  executions?: import("../server/sandbox.ts").Execution[];
+  evaluations?: import("../server/grader.ts").Attempt[];
   inputs?: State["docs"];
   output?: ReturnType<typeof report>;
 };

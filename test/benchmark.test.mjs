@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { files, score, trial, scenarios } from "./benchmark.ts";
-import { report } from "./engine.ts";
+import { files, score, trial, scenarios } from "../src/server/benchmark.ts";
+import { report } from "../src/shared/engine.ts";
 
 test("replay all published trials and regrade raw evidence independently of timing", async () => {
   const records = readFileSync("evidence/scripted.jsonl", "utf8")

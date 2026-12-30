@@ -22,7 +22,7 @@ import {
   roles,
   type Role,
   type Settings,
-} from "./catalog.ts";
+} from "../shared/catalog.ts";
 import "./models.css";
 
 function Circuit() {

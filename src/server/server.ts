@@ -10,7 +10,7 @@ setDefaultCACertificates([
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
-import { steps, waiting, done, status, type Run } from "./engine.ts";
+import { steps, waiting, done, status, type Run } from "../shared/engine.ts";
 
 const app = Fastify();
 const db = new DatabaseSync(process.env.HARNESS_DB || "dashboard.sqlite");

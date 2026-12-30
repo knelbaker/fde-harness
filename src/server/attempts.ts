@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Run } from "./engine.ts";
+import type { Run } from "../shared/engine.ts";
 import { grade, heldOut, type Attempt } from "./grader.ts";
 import { execute, type Execution } from "./sandbox.ts";
 

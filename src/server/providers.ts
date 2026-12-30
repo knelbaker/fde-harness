@@ -8,7 +8,7 @@ import {
   type Connection,
   type Settings,
   type Role,
-} from "./catalog.ts";
+} from "../shared/catalog.ts";
 
 type Stored = Omit<Connection, "hasKey"> & { secret: string };
 class Problem extends Error {}

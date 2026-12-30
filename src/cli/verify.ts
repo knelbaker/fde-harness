@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { candidate, checkTests, digest } from "./live.ts";
-import { grade } from "./grader.ts";
-import { execute } from "./sandbox.ts";
+import { candidate, checkTests, digest } from "../server/live.ts";
+import { grade } from "../server/grader.ts";
+import { execute } from "../server/sandbox.ts";
 import { isDeepStrictEqual } from "node:util";
 
 const bundle = JSON.parse(readFileSync(process.argv[2], "utf8"));

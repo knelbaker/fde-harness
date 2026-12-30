@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { report, type State } from "./engine.ts";
+import { report, type State } from "../shared/engine.ts";
 import { grade, heldOut, type Attempt } from "./grader.ts";
 import {
   digest,

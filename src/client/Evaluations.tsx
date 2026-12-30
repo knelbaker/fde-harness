@@ -14,8 +14,8 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from "lucide-react";
-import type { Attempt } from "./grader.ts";
-import type { Run } from "./engine.ts";
+import type { Attempt } from "../server/grader.ts";
+import type { Run } from "../shared/engine.ts";
 import "./evaluations.css";
 
 type Props = {

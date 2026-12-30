@@ -1,10 +1,10 @@
-import { budget, scenarios, trial, files } from "./benchmark.ts";
-import { execute } from "./sandbox.ts";
+import { budget, scenarios, trial, files } from "../server/benchmark.ts";
+import { execute } from "../server/sandbox.ts";
 
 const args = process.argv.slice(2);
 const model = args[0] === "--local" ? args[1] : undefined;
 if (args.length && (!model || args.length !== 2))
-  throw Error("Usage: node bench.ts [--local model-id]");
+  throw Error("Usage: npm run bench -- [--local model-id]");
 if (model) {
   const { execution } = await execute(
     'console.log("[]")',

@@ -47,7 +47,7 @@ import {
   status,
   type Run,
   type State,
-} from "./engine.ts";
+} from "../shared/engine.ts";
 
 const pages = [
   "Overview",
@@ -574,7 +574,7 @@ function App() {
             <>
               <p>
                 Verify in Docker with{" "}
-                <code>node verify.ts run-{r.id}.json</code>
+                <code>npm run verify -- run-{r.id}.json</code>
               </p>
               <a
                 className="primary"
@@ -592,7 +592,7 @@ function App() {
                         build: live.candidates.at(-1),
                         rows,
                         instructions:
-                          "From this repository with Docker and node:24-alpine, run node verify.ts run-" +
+                          "From this repository with Docker and node:24-alpine, run npm run verify -- run-" +
                           r.id +
                           ".json",
                       },
