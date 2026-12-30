@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { report, type State } from "../shared/engine.ts";
 import { grade, heldOut, type Attempt } from "./grader.ts";
 import {
@@ -9,7 +10,7 @@ import {
   readPlan,
   type Candidate,
 } from "./live.ts";
-import { endpoint, request } from "./providers.ts";
+import { endpoint, ollamaOutputLimit, request } from "./providers.ts";
 import { execute } from "./sandbox.ts";
 
 export const scenarios = ["northline", "harbor"] as const;
@@ -96,10 +97,73 @@ function scripted(name: Scenario, docs: State["docs"], version: string) {
 export const budget = {
   discoveryCalls: 1,
   buildCalls: 3,
-  secondsPerCall: 300,
-  outputTokensPerCall: 4096,
-  secondsPerTrial: 1290,
+  secondsPerCall: 900,
+  outputTokensPerCall: ollamaOutputLimit,
+  secondsPerTrial: 3690,
 };
+export function schedule() {
+  const trials: { name: Scenario; seed: number; arm: Arm }[] = [];
+  for (const name of scenarios)
+    for (let seed = 1; seed <= 5; seed++) {
+      const arms = ["baseline", "harness"] as const;
+      for (const arm of seed % 2 ? arms : [...arms].reverse())
+        trials.push({ name, seed, arm });
+    }
+  return trials;
+}
+
+// Recompute held-out scores from saved rows. Discovery and timing are
+// observations from the original run and cannot be recovered from the rows.
+export function regrade(jsonl: string) {
+  const records: Awaited<ReturnType<typeof trial>>[] = jsonl
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+  const expected = schedule();
+  assert.equal(
+    records.length,
+    expected.length,
+    "Expected a complete paired run",
+  );
+  for (const { name, seed, arm } of expected) {
+    const tag = [name, seed, arm].join("/");
+    const row = records.find(
+      (r) => r.name === name && r.seed === seed && r.arm === arm,
+    );
+    assert(row, "Missing trial " + tag);
+    assert(row.model && row.model === records[0].model, tag);
+    assert(
+      typeof row.discovered === "boolean" &&
+        Number.isFinite(row.ms) &&
+        row.ms >= 0,
+      tag,
+    );
+    assert(
+      Array.isArray(row.usage) &&
+        row.usage.length <= budget.discoveryCalls + budget.buildCalls,
+      tag,
+    );
+    if ("actual" in row) {
+      assert(Array.isArray(row.actual), tag);
+      assert.match(row.frozen ?? "", /^[a-f0-9]{64}$/, tag);
+      const metrics = score(name, files(name, seed), row.actual, "Held-out");
+      assert.deepEqual(row.failures, metrics.failures, tag);
+      assert.equal(row.passed, metrics.failures.length === 0, tag);
+      assert.equal(row.missed, metrics.missed, tag);
+      assert.equal(row.falseAlarms, metrics.falseAlarms, tag);
+      assert.equal(row.reviews, metrics.reviews, tag);
+    } else {
+      assert(row.reason && row.phase, tag);
+      assert.equal(row.passed, false, tag);
+      assert.deepEqual(
+        [row.missed, row.falseAlarms, row.reviews],
+        [null, null, null],
+        tag,
+      );
+    }
+  }
+  return records;
+}
 export async function trial(
   name: Scenario,
   seed: number,
@@ -145,14 +209,17 @@ export async function trial(
     );
     await request("ollama", base, "", model, {
       prompt,
+      longCompletion: true,
+      onUsage(tokens, cost) {
+        entry.tokens = tokens;
+        entry.cost = cost;
+      },
       signal: AbortSignal.any([
         deadline,
         AbortSignal.timeout(budget.secondsPerCall * 1000),
       ]),
-      accept(text, tokens, cost) {
+      accept(text) {
         output = text;
-        entry.tokens = tokens;
-        entry.cost = cost;
       },
     });
     return output;
@@ -255,6 +322,9 @@ export async function trial(
       : e instanceof Error &&
           [
             "Repair budget exhausted",
+            "Expected a JSON object from the model.",
+            "Expected adapter source and distinct public status tests.",
+            `Model reached its ${ollamaOutputLimit}-token limit before completing the response.`,
             "Timed out",
             "Adapter failed",
             "Output limit",

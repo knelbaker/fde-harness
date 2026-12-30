@@ -1,10 +1,29 @@
-import { budget, scenarios, trial, files } from "../server/benchmark.ts";
+import { readFileSync } from "node:fs";
+import {
+  budget,
+  scenarios,
+  trial,
+  files,
+  schedule,
+  regrade,
+} from "../server/benchmark.ts";
 import { execute } from "../server/sandbox.ts";
 
 const args = process.argv.slice(2);
 const model = args[0] === "--local" ? args[1] : undefined;
-if (args.length && (!model || args.length !== 2))
-  throw Error("Usage: npm run bench -- [--local model-id]");
+const path = args[0] === "--regrade" ? args[1] : undefined;
+const jobs =
+  args.length === 4 && model
+    ? schedule().filter((r) => r.name === args[2] && String(r.seed) === args[3])
+    : schedule();
+if (
+  args.length &&
+  !(args.length === 2 && (model?.trim() || path)) &&
+  !(args.length === 4 && model?.trim() && jobs.length === 2)
+)
+  throw Error(
+    "Usage: npm run bench -- [--local model-id [scenario seed] | --regrade file.jsonl]",
+  );
 if (model) {
   const { execution } = await execute(
     'console.log("[]")',
@@ -16,25 +35,28 @@ if (model) {
   if (execution.reason !== "Completed")
     throw Error("Docker preflight failed: " + execution.reason);
 }
-const records = [];
-for (const name of scenarios)
-  for (let seed = 1; seed <= 5; seed++) {
-    const arms = ["baseline", "harness"] as const;
-    for (const arm of seed % 2 ? arms : [...arms].reverse()) {
-      const record = await trial(name, seed, arm, model);
-      records.push(record);
-      console.log(JSON.stringify(record));
-    }
+const records = path ? regrade(readFileSync(path, "utf8")) : [];
+if (!path)
+  for (const { name, seed, arm } of jobs) {
+    const record = await trial(name, seed, arm, model);
+    records.push(record);
+    console.log(JSON.stringify(record));
   }
 console.error(
   JSON.stringify({
-    budget,
-    mode: model ? "local model" : "synthetic fault injection",
+    budget: path ? undefined : budget,
+    model: records[0].model,
+    mode: path
+      ? "offline regrade"
+      : model
+        ? "local model"
+        : "synthetic fault injection",
   }),
 );
 for (const name of scenarios)
   for (const arm of ["baseline", "harness"]) {
     const group = records.filter((r) => r.name === name && r.arm === arm);
+    if (!group.length) continue;
     const calls = group.flatMap((r) => r.usage);
     const total = (values: (number | null)[]) =>
       values.some((x) => x === null)

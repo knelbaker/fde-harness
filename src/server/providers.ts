@@ -121,6 +121,7 @@ async function readCompletion(res: Response) {
     await reader.cancel().catch(() => {});
   }
 }
+export const ollamaOutputLimit = 16384;
 export async function request(
   id: string,
   url: string,
@@ -139,7 +140,13 @@ export async function request(
   };
   let path = "/models";
   const streaming = id === "ollama" && task?.longCompletion;
-  const limit = streaming ? 16384 : task ? 4096 : id === "ollama" ? 512 : 128;
+  const limit = streaming
+    ? ollamaOutputLimit
+    : task
+      ? 4096
+      : id === "ollama"
+        ? 512
+        : 128;
   const prompt = task?.prompt ?? "Reply with the single word OK.";
   const messages = [{ role: "user", content: prompt }];
   let body: unknown;
