@@ -38,6 +38,34 @@ export function status(r: Run) {
   if (r.step === done) return "Completed";
   return r.step === waiting ? "Awaiting approval" : "Running";
 }
+export function exportHandoff(r: Run) {
+  const build = r.live?.candidates.at(-1);
+  if (
+    status(r) !== "Completed" ||
+    !r.live?.frozen ||
+    !build ||
+    !r.inputs ||
+    !r.output
+  )
+    throw Error("A completed live run is required for handoff.");
+  return JSON.stringify(
+    {
+      inputs: r.inputs,
+      cents: r.cents,
+      plan: r.live.plan,
+      approval: r.live.approval,
+      frozen: r.live.frozen,
+      build,
+      rows: r.output,
+      instructions:
+        "From this repository with Docker and node:24-alpine, run npm run verify -- run-" +
+        r.id +
+        ".json",
+    },
+    null,
+    2,
+  );
+}
 export function report(docs: State["docs"], cents: number, initial = false) {
   const rows = (name: string) =>
     docs[name]
