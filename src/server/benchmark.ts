@@ -9,7 +9,7 @@ import {
   readPlan,
   type Candidate,
 } from "./live.ts";
-import { endpoint, request } from "./providers.ts";
+import { endpoint, ollamaOutputLimit, request } from "./providers.ts";
 import { execute } from "./sandbox.ts";
 
 export const scenarios = ["northline", "harbor"] as const;
@@ -96,9 +96,9 @@ function scripted(name: Scenario, docs: State["docs"], version: string) {
 export const budget = {
   discoveryCalls: 1,
   buildCalls: 3,
-  secondsPerCall: 300,
-  outputTokensPerCall: 4096,
-  secondsPerTrial: 1290,
+  secondsPerCall: 900,
+  outputTokensPerCall: ollamaOutputLimit,
+  secondsPerTrial: 3690,
 };
 export async function trial(
   name: Scenario,
@@ -145,14 +145,17 @@ export async function trial(
     );
     await request("ollama", base, "", model, {
       prompt,
+      longCompletion: true,
+      onUsage(tokens, cost) {
+        entry.tokens = tokens;
+        entry.cost = cost;
+      },
       signal: AbortSignal.any([
         deadline,
         AbortSignal.timeout(budget.secondsPerCall * 1000),
       ]),
-      accept(text, tokens, cost) {
+      accept(text) {
         output = text;
-        entry.tokens = tokens;
-        entry.cost = cost;
       },
     });
     return output;
@@ -255,6 +258,9 @@ export async function trial(
       : e instanceof Error &&
           [
             "Repair budget exhausted",
+            "Expected a JSON object from the model.",
+            "Expected adapter source and distinct public status tests.",
+            `Model reached its ${ollamaOutputLimit}-token limit before completing the response.`,
             "Timed out",
             "Adapter failed",
             "Output limit",
