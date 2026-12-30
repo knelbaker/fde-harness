@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { files, score, trial, scenarios } from "../src/server/benchmark.ts";
+import {
+  files,
+  score,
+  trial,
+  scenarios,
+  regrade,
+  budget,
+} from "../src/server/benchmark.ts";
 import { report } from "../src/shared/engine.ts";
 
 test("replay all published trials and regrade raw evidence independently of timing", async () => {
@@ -43,4 +50,43 @@ test("unavailable model counts as failure with unknown metrics", async (t) => {
   assert.equal(result.reason, "Provider timeout");
   assert.equal(result.missed, null);
   assert.equal(result.usage[0].tokens, null);
+});
+
+test("both arms stream with the published limit and account for truncated calls", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    requests.push(JSON.parse(init.body));
+    return new Response(
+      'data: {"choices":[{"finish_reason":"length"}],"usage":{"total_tokens":16500}}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  });
+  for (const arm of ["baseline", "harness"]) {
+    const result = await trial("northline", 1, arm, "offline");
+    assert.equal(result.passed, false);
+    assert.match(result.reason, /16384-token limit/);
+    assert.deepEqual(result.usage, [{ tokens: 16500, cost: null }]);
+  }
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.stream, true);
+    assert.equal(request.stream_options.include_usage, true);
+    assert.equal(request.max_tokens, budget.outputTokensPerCall);
+  }
+});
+
+test("offline scoring rejects missing pairs, mixed models and inconsistent results", () => {
+  const text = readFileSync("evidence/scripted.jsonl", "utf8");
+  const records = regrade(text);
+  const encode = () => records.map((row) => JSON.stringify(row)).join("\n");
+  const first = records[0];
+  records[0] = records[1];
+  assert.throws(() => regrade(encode()), /Missing trial/);
+  records[0] = { ...first, model: "other" };
+  assert.throws(() => regrade(encode()));
+  records[0] = { ...first, missed: 99 };
+  assert.throws(() => regrade(encode()));
+  records[0] = first;
+  first.actual[0].billed++;
+  assert.throws(() => regrade(encode()));
 });
