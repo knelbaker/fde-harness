@@ -26,7 +26,7 @@ Finish or cancel the active run. Assign both roles under Models, then select **N
 
 The workhorse returns a Node 24 TypeScript adapter and declarative public status tests. The host checks those assertions alongside an independent grader. Only public errors go back for up to two repairs. A SHA-256 digest locks the build before held-out execution. Inspect source under Changes and grader evidence under Evaluations. Successful runs export a JSON handoff containing the source, tests, public inputs, policy, report and rerun instructions. Reproduce it with `node verify.ts run-4.json` using the downloaded filename. Review generated code before reuse. The digest detects changes to the build and does not authenticate a bundle.
 
-Each live run permits four provider calls including discovery, each capped at 60 seconds and 4,096 requested output tokens. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
+Each live run permits four provider calls including discovery, each capped at 60 seconds (300 for Ollama) and 4,096 requested output tokens. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
 
 ## Execution sandbox
 

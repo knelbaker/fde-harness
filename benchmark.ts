@@ -96,9 +96,9 @@ function scripted(name: Scenario, docs: State["docs"], version: string) {
 export const budget = {
   discoveryCalls: 1,
   buildCalls: 3,
-  secondsPerCall: 60,
+  secondsPerCall: 300,
   outputTokensPerCall: 4096,
-  secondsPerTrial: 270,
+  secondsPerTrial: 1290,
 };
 export async function trial(
   name: Scenario,

@@ -352,7 +352,7 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
         throw Error(
           e instanceof Problem
             ? e.message
-            : "Provider request failed or exceeded its 60 second budget.",
+            : "Provider request failed or exceeded its time budget.",
         );
       }
     },
