@@ -1,5 +1,7 @@
 # FDE Harness
 
+[One-minute demo and paired benchmark](evidence/README.md) · [Raw synthetic trials](evidence/scripted.jsonl)
+
 A local workbench for building and verifying a freight invoice integration with a human approval gate. Requires Node.js 24 and npm. For fresh evaluations, start a local Docker Engine with Linux containers and cgroup v2 (Docker Desktop on Windows).
 
 ```sh
