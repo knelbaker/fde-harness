@@ -236,8 +236,8 @@ export function Models() {
       </section>
       <p className="simnote">
         <FlaskConical />
-        Runs still use the simulation. Only a model test sends a prompt.
-        Customer documents stay local.
+        Select New run → Start live run to use these roles. Model tests and live
+        runs may incur charges. Customer documents stay local.
       </p>
       <dialog
         aria-label={role || provider?.name}
