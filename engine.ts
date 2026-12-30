@@ -24,6 +24,7 @@ export type Run = {
   cancelled?: number;
   scores?: number[];
   failed?: boolean;
+  executions?: import("./sandbox.ts").Execution[];
   evaluations?: import("./grader.ts").Attempt[];
   inputs?: State["docs"];
   output?: ReturnType<typeof report>;

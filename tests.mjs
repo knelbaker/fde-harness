@@ -102,10 +102,14 @@ test(
     const db = join(dir, "test.sqlite");
     let child, url, reader;
     async function launch() {
-      child = spawn(process.execPath, ["server.ts"], {
-        env: { ...process.env, PORT: "0", HARNESS_DB: db },
-        stdio: ["ignore", "pipe", "inherit"],
-      });
+      child = spawn(
+        process.execPath,
+        ["--import", "./test/docker-double.mjs", "server.ts"],
+        {
+          env: { ...process.env, PORT: "0", HARNESS_DB: db },
+          stdio: ["ignore", "pipe", "inherit"],
+        },
+      );
       url = String((await once(child.stdout, "data"))[0]).trim();
       reader = (await fetch(url + "/events")).body
         .pipeThrough(new TextDecoderStream())
@@ -158,6 +162,10 @@ test(
     assert.ok(observed.includes(10) && observed.includes(11));
     const records = await (await fetch(endpoint())).json();
     assert.equal(records.length, 2);
+    assert.deepEqual(
+      r.executions.map((x) => x.reason),
+      ["Completed", "Completed", "Completed"],
+    );
     assert.ok(records[0].results.some((x) => !x.passed));
     assert.ok(records[1].results.every((x) => x.passed));
     assert.deepEqual(
@@ -182,5 +190,71 @@ test(
       r = await next();
     } while (r.step < waiting);
     assert.equal(r.step, waiting);
+  },
+);
+
+test(
+  "dashboard persists isolation failure and blocks grading and handoff",
+  { timeout: 15000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "fde-"));
+    const db = join(dir, "test.sqlite");
+    const child = spawn(process.execPath, ["server.ts"], {
+      env: { ...process.env, PORT: "0", HARNESS_DB: db, PATH: dir },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    t.after(async () => {
+      if (child.kill()) await once(child, "exit");
+      unlinkSync(db);
+      rmdirSync(dir);
+    });
+    const url = String((await once(child.stdout, "data"))[0]).trim();
+    const snapshot = async () => {
+      const reader = (await fetch(url + "/events")).body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      const { value } = await reader.read();
+      await reader.cancel();
+      return JSON.parse(value.trim().split("\n\n").at(-1).slice(6)).runs[0];
+    };
+    const run = await snapshot();
+    const post = (path, body) =>
+      fetch(url + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    assert.equal(
+      (await post("/action", { ...run, action: "approve", cents: 500 })).status,
+      200,
+    );
+    const repeat = await post("/runs/2/evaluations", { initial: false });
+    assert.equal(repeat.status, 503);
+    assert.equal((await repeat.json()).reason, "Runtime unavailable");
+    let result;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      result = await snapshot();
+    } while (!result.failed && result.step < done);
+    assert.equal(result.failed, true);
+    assert.equal(result.executions[0].reason, "Runtime unavailable");
+    assert.equal(result.scores, undefined);
+    assert.equal(result.output, undefined);
+    assert.deepEqual(
+      await (await fetch(url + "/runs/" + run.id + "/evaluations")).json(),
+      [],
+    );
+    const { DatabaseSync } = await import("node:sqlite");
+    const saved = new DatabaseSync(db, { readOnly: true });
+    try {
+      assert.deepEqual(
+        JSON.parse(
+          saved.prepare("SELECT data FROM runs WHERE id=?").get(run.id).data,
+        ).executions,
+        result.executions,
+      );
+    } finally {
+      saved.close();
+    }
   },
 );

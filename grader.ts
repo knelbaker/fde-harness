@@ -12,6 +12,7 @@ export type Result = {
   description: string;
 };
 export type Attempt = {
+  executions?: import("./sandbox.ts").Execution[];
   created: number;
   initial: boolean;
   results: Result[];

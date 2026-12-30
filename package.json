@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests.mjs models.test.mjs",
+    "test": "node --test tests.mjs models.test.mjs sandbox.test.mjs",
     "build": "tsc && vite build",
     "start": "node server.ts",
-    "dev": "npm run build && npm start"
+    "dev": "npm run build && npm start",
+    "test:sandbox": "node sandbox.test.mjs --live"
   },
   "repository": {
     "type": "git",

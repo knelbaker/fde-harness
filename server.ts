@@ -1,5 +1,6 @@
 import Fastify from "fastify";
-import { capture, evaluate } from "./grader.ts";
+import { capture } from "./grader.ts";
+import { runAttempt } from "./attempts.ts";
 import { registerModels } from "./providers.ts";
 import { setDefaultCACertificates, getCACertificates } from "node:tls";
 setDefaultCACertificates([
@@ -43,7 +44,7 @@ function snapshot() {
 }
 function persist(run: Run, reconstructed = false) {
   run.inputs ??= docs;
-  capture(run, run.inputs, reconstructed);
+  if (reconstructed) capture(run, run.inputs, true);
   db.prepare("INSERT OR REPLACE INTO runs VALUES (?,?)").run(
     run.id,
     JSON.stringify(run),
@@ -67,9 +68,34 @@ if (!runs.length) {
   create(done, now - 3600000, 1000);
   create(waiting, now - 15000);
 }
-setInterval(() => {
+let active: AbortController | undefined;
+let replay: AbortController | undefined;
+setInterval(async () => {
   const run = runs[0];
-  if (status(run) === "Running" && Date.now() - run.times.at(-1)! >= 1300) {
+  if (
+    !active &&
+    status(run) === "Running" &&
+    Date.now() - run.times.at(-1)! >= 1300
+  ) {
+    if (run.step === 9 || run.step === 11) {
+      active = new AbortController();
+      const { attempt, executions } = await runAttempt(
+        run,
+        run.step === 9,
+        active.signal,
+      );
+      active = undefined;
+      (run.executions ??= []).push(...executions);
+      if (run.cancelled || !attempt) {
+        run.failed = !run.cancelled;
+        persist(run);
+        return;
+      }
+      (run.evaluations ??= []).push(attempt);
+      const failed = attempt.results.filter((x) => !x.passed).length;
+      (run.scores ??= []).push(failed);
+      run.failed = !attempt.initial && failed > 0;
+    }
     run.step++;
     run.times.push(Date.now());
     persist(run);
@@ -82,11 +108,23 @@ app.get<{ Params: { id: string } }>("/runs/:id/evaluations", (req, res) => {
 });
 app.post<{ Params: { id: string }; Body: { initial: boolean } }>(
   "/runs/:id/evaluations",
-  (req, res) => {
+  async (req, res) => {
     const r = runs.find((x) => x.id === Number(req.params.id));
     if (!r || !r.evaluations?.some((a) => a.initial === req.body?.initial))
       return res.code(409).send();
-    return evaluate(r.inputs!, r, req.body.initial);
+    if (replay) return res.code(409).send();
+    const controller = (replay = new AbortController());
+    res.raw.once("close", () => controller.abort());
+    try {
+      const { attempt, executions } = await runAttempt(
+        r,
+        req.body.initial,
+        controller.signal,
+      );
+      return attempt ?? res.code(503).send(executions.at(-1));
+    } finally {
+      replay = undefined;
+    }
   },
 );
 app.get("/events", (_req, res) => {
@@ -122,6 +160,7 @@ app.post<{ Body: { id: number; step: number; action: string; cents: number } }>(
       r.step < done
     ) {
       r.cancelled = Date.now();
+      active?.abort();
       persist(r);
     } else if (
       action === "approve" &&

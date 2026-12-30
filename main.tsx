@@ -45,7 +45,6 @@ import {
   waiting,
   done,
   status,
-  report,
   type Run,
   type State,
 } from "./engine.ts";
@@ -234,6 +233,14 @@ function Log({ r, expand }: { r: Run; expand?: () => void }) {
             </div>
           );
         })}
+        {r.failed &&
+          r.executions?.at(-1)?.reason !== "Completed" &&
+          r.executions?.length && (
+            <div className="red">
+              <TriangleAlert size={14} />
+              <span>Sandbox stopped · {r.executions.at(-1)?.reason}</span>
+            </div>
+          )}
         <div className="green prompt">
           ❯ <b />
         </div>
@@ -287,7 +294,10 @@ function App() {
     active = !latest.cancelled && !latest.failed && latest.step !== done;
   const cents = Math.round(Number(draft) * 100),
     valid = /^\d{1,6}(\.\d{1,2})?$/.test(draft);
-  const rows = r.output ?? report(docs, r.cents);
+  const rows = r.output ?? [];
+  const failure = r.executions?.find(
+    (x) => x.reason !== "Completed" && x.reason !== "Cancelled",
+  );
   const total = money(rows.reduce((sum, row) => sum + row.billed, 0));
   const review = rows.filter((x) => x.status === "review").length;
   function navigate(i: number, id = r.id) {
@@ -382,27 +392,31 @@ function App() {
       </header>
       <article>
         <h2>
-          {r.failed
-            ? "Evaluation failed"
-            : finished
-              ? "Reconciliation complete"
-              : r.cancelled
-                ? "Run cancelled"
-                : steps[r.step][1]}
+          {failure
+            ? failure.reason
+            : r.failed
+              ? "Evaluation failed"
+              : finished
+                ? "Reconciliation complete"
+                : r.cancelled
+                  ? "Run cancelled"
+                  : steps[r.step][1]}
         </h2>
         <p>
-          {r.failed
-            ? "Handoff blocked. Inspect the final checks for mismatches."
-            : finished
-              ? review +
-                " of " +
-                rows.length +
-                " unique invoices need review. $" +
-                total +
-                " billed after removing duplicates."
-              : r.cancelled
-                ? "The last recorded activity is available in this run."
-                : "Simulation in progress. Follow the activity log for updates."}
+          {failure
+            ? "Handoff blocked. Check the execution sandbox below, then start a new run."
+            : r.failed
+              ? "Handoff blocked. Inspect the final checks for mismatches."
+              : finished
+                ? review +
+                  " of " +
+                  rows.length +
+                  " unique invoices need review. $" +
+                  total +
+                  " billed after removing duplicates."
+                : r.cancelled
+                  ? "The last recorded activity is available in this run."
+                  : "Simulation in progress. Follow the activity log for updates."}
         </p>
         <div className="runButtons">
           {r.scores && (
@@ -503,9 +517,11 @@ function App() {
         </>
       ) : (
         <p>
-          {r.failed
-            ? "Final checks failed. See Evaluations."
-            : "Complete a run to generate the simulated handoff."}
+          {failure
+            ? "Execution failed. See Overview for sandbox diagnostics."
+            : r.failed
+              ? "Final checks failed. See Evaluations."
+              : "Complete a run to generate the simulated handoff."}
         </p>
       )}
     </>,
@@ -638,6 +654,71 @@ function App() {
                     {pending ? decision : outcome}
                     <Log r={r} expand={() => show("Activity log")} />
                   </div>
+                  <section className="sandbox">
+                    <header>
+                      <Box />
+                      Execution sandbox
+                      <span
+                        className={
+                          "pill " +
+                          (failure
+                            ? "red"
+                            : r.cancelled
+                              ? "grey"
+                              : finished && r.executions
+                                ? "green"
+                                : "grey")
+                        }
+                      >
+                        <i />
+                        {failure
+                          ? "Blocked"
+                          : r.cancelled
+                            ? "Cancelled"
+                            : finished && !r.executions
+                              ? "Historical"
+                              : finished || r.failed
+                                ? "Finished"
+                                : [9, 11].includes(r.step)
+                                  ? "Executing"
+                                  : "Standby"}
+                      </span>
+                    </header>
+                    <div className="limits">
+                      <span>Docker · UID 10001</span>
+                      <span>Network off</span>
+                      <span>Read-only inputs</span>
+                      <span>0.5 CPU</span>
+                      <span>128 MiB</span>
+                      <span>64 KiB output</span>
+                      <span>5 s / suite</span>
+                    </div>
+                    {r.executions?.map((x, i) => (
+                      <div className="execution" key={i}>
+                        <span>
+                          {i === 0 ? "Initial" : "Repair"} / {x.suite}
+                        </span>
+                        <strong
+                          className={
+                            x.reason === "Completed"
+                              ? "green"
+                              : x.reason === "Cancelled"
+                                ? "grey"
+                                : "red"
+                          }
+                        >
+                          {x.reason}
+                        </strong>
+                        <time>{x.duration} ms</time>
+                        {x.diagnostic && <pre>{x.diagnostic}</pre>}
+                      </div>
+                    ))}
+                    {finished && !r.executions && (
+                      <div className="execution">
+                        No sandbox evidence for this historical run.
+                      </div>
+                    )}
+                  </section>
                 </>
               ) : page === 2 && pending ? (
                 decision
