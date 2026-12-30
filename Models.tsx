@@ -406,6 +406,12 @@ export function Models() {
                         ? "Enter a new key for the changed URL. Changing the endpoint clears its roles."
                         : "Keys are encrypted for this Windows account. Connecting requests the provider’s model list without sending a prompt."}
                     </p>
+                    {id === "ollama" && (
+                      <p className="gold">
+                        On a trusted LAN use http://host.local:11434/v1 without
+                        a key. HTTP sends prompts and outputs unencrypted.
+                      </p>
+                    )}
                     {confirm ? (
                       <>
                         <p className="gold">

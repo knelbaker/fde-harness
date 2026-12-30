@@ -145,7 +145,12 @@ export async function advance(
       l.revision,
       role,
       prompt,
-      AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+      AbortSignal.any([
+        signal,
+        AbortSignal.timeout(
+          l.assignments[role]?.provider === "ollama" ? 300000 : 60000,
+        ),
+      ]),
     );
     signal.throwIfAborted();
     call.tokens = result.tokens;

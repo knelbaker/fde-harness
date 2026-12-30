@@ -26,7 +26,7 @@ Finish or cancel the active run. Assign both roles under Models, then select **N
 
 The workhorse returns a Node 24 TypeScript adapter and declarative public status tests. The host checks those assertions alongside an independent grader. Only public errors go back for up to two repairs. A SHA-256 digest locks the build before held-out execution. Inspect source under Changes and grader evidence under Evaluations. Successful runs export a JSON handoff containing the source, tests, public inputs, policy, report and rerun instructions. Reproduce it with `node verify.ts run-4.json` using the downloaded filename. Review generated code before reuse. The digest detects changes to the build and does not authenticate a bundle.
 
-Each live run permits four provider calls including discovery, each capped at 60 seconds and 4,096 requested output tokens. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
+Each live run permits four provider calls including discovery, each capped at 60 seconds (300 for Ollama) and 4,096 requested output tokens. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
 
 ## Execution sandbox
 
@@ -48,7 +48,7 @@ New runs save inputs, sandbox diagnostics and completed attempts in SQLite. Seed
 
 ## Connect models
 
-1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS.
+1. Open Models and connect OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or a custom OpenAI-compatible server. Custom endpoints must support model listing and chat completions. Include the version path, such as `http://127.0.0.1:1234/v1`. Remote endpoints require HTTPS, with one exception for keyless Ollama on a trusted LAN at `http://host.local:11434/v1`. HTTP exposes prompts and responses to network observers. Never use sensitive inputs. For CLI trials, set `FDE_OLLAMA_URL` to the same base URL.
 2. Select Assign model under Orchestrator or Workhorse. Filter by model ID and select a text generation model. Both roles can share a model or use different providers.
 3. Optionally select Test model. This sends a fixed request for the word OK and may incur provider charges. Listing a model does not guarantee it supports text generation. Save role persists the selection independently of testing.
 4. Use Manage to refresh the model list, replace a key or disconnect. Removing a provider clears its assignments.
