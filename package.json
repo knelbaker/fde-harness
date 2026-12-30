@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests.mjs models.test.mjs sandbox.test.mjs",
+    "test": "node --test tests.mjs models.test.mjs sandbox.test.mjs live.test.mjs",
     "build": "tsc && vite build",
     "start": "node server.ts",
     "dev": "npm run build && npm start",
