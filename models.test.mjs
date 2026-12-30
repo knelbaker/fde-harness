@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 test(
   "local provider, Windows key protection, role persistence and revocation",
-  { timeout: 35000 },
+  { timeout: 35000, skip: process.platform !== "win32" },
   async (t) => {
     const key = "mock-only-" + Date.now();
     let probe = "",
