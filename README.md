@@ -1,16 +1,23 @@
 # FDE Harness
 
-[One-minute demo and paired benchmark](evidence/README.md) · [Raw synthetic trials](evidence/scripted.jsonl)
+A local workbench that turns a customer brief into a tested TypeScript integration. An operator resolves ambiguous requirements, reviews the proposed plan and approves the build. Generated code runs in isolated Docker containers.
 
-A local workbench for building and verifying a freight invoice integration with a human approval gate. Requires Node.js 24 and npm. For fresh evaluations, start a local Docker Engine with Linux containers and cgroup v2 (Docker Desktop on Windows).
+[One-minute demo](evidence/README.md#one-minute-dashboard-demo) · [Live results](evidence/README.md#live-results) · [Build plan](docs/PLAN.md)
+
+**Muse Glimmer 1.5 30B passed 10/10 trials in each arm.** The harness and baseline both caught every held-out exception across two synthetic customers. The harness used 16.6% more tokens. Regrade the [raw outputs](evidence/muse.jsonl) locally with `npm run --silent bench -- --regrade evidence/muse.jsonl`. This takes no model calls.
+
+## Quick start
+
+With Node.js 24 and npm, explore the reconstructed runs without credentials or Docker.
 
 ```sh
 npm ci
-docker pull node:24-alpine
 npm run dev
 ```
 
 Open the loopback URL printed in the terminal. The dev command builds once and starts the server. After editing the frontend, run `npm run build` and refresh. Run `npm test` for the fixture and isolated server tests.
+
+For fresh evaluations, start Docker with Linux containers and cgroup v2, then run `docker pull node:24-alpine` in the same environment as the harness. On Windows, use Docker Desktop or run both Node and Docker inside Ubuntu WSL2.
 
 ## Repository map
 
@@ -38,7 +45,7 @@ Finish or cancel the active run. Assign both roles under Models, then select **N
 
 The workhorse returns a Node 24 TypeScript adapter and declarative public status tests. The host checks those assertions alongside an independent grader. Only public errors go back for up to two repairs. A SHA-256 digest locks the build before held-out execution. Inspect source under Changes and grader evidence under Evaluations. Successful runs export a JSON handoff containing the source, tests, public inputs, policy, report and rerun instructions. Reproduce it with `npm run verify -- run-4.json` using the downloaded filename. Review generated code before reuse. The digest detects changes to the build and does not authenticate a bundle.
 
-Each live run permits four provider calls including discovery. Ollama streams responses with a 15-minute deadline and a limit of 16,384 requested output tokens per call. Other providers get 60 seconds and 4,096 output tokens per call. The CLI benchmark keeps its separate matched budgets. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
+Each live run permits four provider calls including discovery. Ollama streams responses with a 15-minute deadline and a limit of 16,384 requested output tokens per call. Other providers get 60 seconds and 4,096 output tokens per call. Providers may charge for input and reasoning. Calls and reported usage are saved in SQLite. Restarting pauses active live work. Resume explicitly to retry an interrupted step. A call with an unknown outcome consumes a slot and may already have incurred charges. Changing model settings blocks subsequent calls on that run.
 
 ## Execution sandbox
 

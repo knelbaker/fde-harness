@@ -75,6 +75,20 @@ test("both arms stream with the published limit and account for truncated calls"
   }
 });
 
+test("regrade all published Muse Glimmer outputs without a provider", () => {
+  const records = regrade(readFileSync("evidence/muse.jsonl", "utf8"));
+  for (const row of records) {
+    assert.equal(
+      row.model,
+      "hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q4_K_XL",
+    );
+    assert.ok(row.passed && row.discovered);
+    assert.equal(row.usage.length, 2);
+    assert.equal(row.reviews, row.name === "northline" ? 3 : 2);
+    assert.deepEqual(row.publicFailures, []);
+  }
+});
+
 test("offline scoring rejects missing pairs, mixed models and inconsistent results", () => {
   const text = readFileSync("evidence/scripted.jsonl", "utf8");
   const records = regrade(text);
