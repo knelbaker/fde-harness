@@ -1,9 +1,10 @@
 # FDE Harness
 
-A local simulation of an engineer reviewing and shipping a freight invoice integration. Requires Node.js 24 and npm.
+A local simulation of an engineer reviewing and shipping a freight invoice integration. Requires Node.js 24 and npm. For fresh evaluations, start a local Docker Engine with Linux containers and cgroup v2 (Docker Desktop on Windows).
 
 ```sh
 npm ci
+docker pull node:24-alpine
 npm run dev
 ```
 
@@ -15,7 +16,17 @@ Open the customer brief with **View source**, return to Overview and choose **Re
 
 Ctrl+K searches pages, files and runs. One run can be active at a time. The SQLite file stores step timestamps and approved thresholds. Unsubmitted edits are temporary. Set PORT or HARNESS_DB to override the defaults.
 
-The source documents are synthetic and shared by all runs. The CSV is computed from the fixtures and the chosen threshold. Build activity, code changes and evaluation messages are scripted. Assigning models does not switch runs to live execution.
+The source documents are synthetic. Build activity and repair are scripted. The harness runs a bundled TypeScript adapter in Docker and uses its graded output for the CSV. Assigning models does not generate new adapters.
+
+## Execution sandbox
+
+Each public or held-out suite starts a fresh container from the locally cached image. The runner connects only to the local Docker socket or Windows named pipe and uses a temporary Docker configuration. It mounts only the adapter, the two CSVs and `cents.txt` at `/input` read-only. The grader, expected results, provider credentials and Docker socket stay outside. The adapter runs as UID 10001 with networking disabled, a read-only root, dropped capabilities and a 1 MiB writable tmpfs at `/output`.
+
+Write one JSON array to stdout with up to 256 rows containing `id`, `status`, `reason`, integer `billed` and integer or null `delta`. Each execution gets 0.5 CPU, 128 MiB RAM, 32 processes, 5 seconds attached execution time and 64 KiB combined stdout and stderr. Setup, inspection and removal have separate 5-second deadlines. The runner forcibly removes the container and deletes staged files. Overview shows the termination reason, elapsed time and up to 1,024 diagnostic characters. If cleanup fails, check Docker for the reported container.
+
+Missing Docker, a missing image or failed isolation checks block execution and handoff. There is no host execution fallback. Start Docker, pull the image and start a new run. Historical results remain available offline.
+
+`npm test` uses a Docker CLI double for lifecycle tests and a missing runtime for fail-closed server tests. Run `npm run test:sandbox` against real Docker to verify the two fixture builds, denied network access and input writes, writable scratch space, excessive output, timeout and cancellation.
 
 ## Inspect evaluations
 
@@ -23,7 +34,7 @@ Select **Evaluations**, then choose a completed run in the sidebar. Switch betwe
 
 The initial adapter intentionally counts duplicate IDs and rejects the exact tolerance. At $5.00 it fails five of eight public checks. The corrected adapter faces the same eight checks plus nine held-out checks generated from the run ID and approved tolerance. Each suite checks individual invoices, row count, total billed and review count. A final mismatch blocks handoff. Every check has equal weight. A single defect can affect several checks.
 
-New runs save inputs and both attempts in SQLite. Seeded and pre-upgrade results are labeled **Reconstructed** because the grader uses the bundled files to recreate them. Held-out fixtures are deterministic and visible after evaluation. The demo runs trusted local adapters only.
+New runs save inputs, sandbox diagnostics and completed attempts in SQLite. Seeded results are labeled **Reconstructed** because the grader uses trusted fixture logic to recreate them. Held-out fixtures are deterministic and visible after evaluation.
 
 ## Connect models
 

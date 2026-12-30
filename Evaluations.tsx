@@ -74,6 +74,13 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ initial: attempt.initial }),
       });
+      if (res.status === 503) {
+        const failure = await res.json();
+        warn(
+          failure.suite + " · " + failure.reason + " — " + failure.diagnostic,
+        );
+        return;
+      }
       if (!res.ok) throw Error();
       rerun(await res.json());
     } catch {
@@ -135,6 +142,14 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
           {error}
         </p>
       )}
+      {r.failed &&
+        r.executions?.at(-1)?.reason &&
+        r.executions.at(-1)?.reason !== "Completed" && (
+          <p className="red" role="alert">
+            Sandbox stopped · {r.executions.at(-1)?.reason}. See Overview for
+            diagnostics.
+          </p>
+        )}
       {!attempt ? (
         <section>
           <header>
@@ -145,11 +160,13 @@ export function Evaluations({ run: r, previous, navigate }: Props) {
             <h2>
               {count
                 ? "Loading checks…"
-                : r.cancelled
-                  ? "Cancelled before evaluation"
-                  : r.step === 6
-                    ? "Waiting for approval"
-                    : "Waiting for the first build"}
+                : r.failed
+                  ? "Execution blocked"
+                  : r.cancelled
+                    ? "Cancelled before evaluation"
+                    : r.step === 6
+                      ? "Waiting for approval"
+                      : "Waiting for the first build"}
             </h2>
             <p>
               Public checks run after the build. Held-out cases run only on the
