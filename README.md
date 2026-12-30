@@ -12,6 +12,18 @@ npm run dev
 
 Open the loopback URL printed in the terminal. The dev command builds once and starts the server. After editing the frontend, run `npm run build` and refresh. Run `npm test` for the fixture and isolated server tests.
 
+## Repository map
+
+| Directory | Contents |
+| --- | --- |
+| [src/client](src/client) | React dashboard, model settings and evaluation inspector |
+| [src/server](src/server) | Fastify API, SQLite storage, providers, sandbox and grader |
+| [src/shared](src/shared) | Run state, simulation logic and model catalog |
+| [src/cli](src/cli) | Benchmark and handoff verification commands |
+| [test](test) | Unit tests, integration tests and Docker test double |
+| [scenarios](scenarios) and [checks](checks) | Synthetic customer inputs and public expectations |
+| [evidence](evidence) and [docs](docs/PLAN.md) | Reproducible results and original build plan |
+
 ## Try the workflow
 
 Open the customer brief with **View source**, return to Overview and choose **Review plan**. Approve $5.00 to see the duplicate check fail and the simulated repair complete. Open Handoff to download five unique rows, three flagged for review. Start a new run at $5.01 and compare it with the previous run. Only the unknown shipment should need review.
