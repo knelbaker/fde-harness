@@ -409,7 +409,9 @@ export function Models() {
                     {id === "ollama" && (
                       <p className="gold">
                         On a trusted LAN use http://host.local:11434/v1 without
-                        a key. HTTP sends prompts and outputs unencrypted.
+                        a key. If WSL cannot resolve the name, use the server’s
+                        private IPv4 address. HTTP sends prompts and outputs
+                        unencrypted.
                       </p>
                     )}
                     {confirm ? (

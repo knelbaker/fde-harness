@@ -42,6 +42,7 @@ import "@fontsource/jetbrains-mono/latin-400.css";
 import "./style.css";
 import {
   steps,
+  exportHandoff,
   waiting,
   done,
   status,
@@ -581,25 +582,7 @@ function App() {
                 download={"run-" + r.id + ".json"}
                 href={
                   "data:application/json;charset=utf-8," +
-                  encodeURIComponent(
-                    JSON.stringify(
-                      {
-                        inputs: docs,
-                        cents: r.cents,
-                        plan: live.plan,
-                        approval: live.approval,
-                        frozen: live.frozen,
-                        build: live.candidates.at(-1),
-                        rows,
-                        instructions:
-                          "From this repository with Docker and node:24-alpine, run npm run verify -- run-" +
-                          r.id +
-                          ".json",
-                      },
-                      null,
-                      2,
-                    ),
-                  )
+                  encodeURIComponent(exportHandoff(r))
                 }
               >
                 <Download />

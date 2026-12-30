@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
+import { isIPv4 } from "node:net";
 import {
   catalog,
   roles,
@@ -41,6 +42,14 @@ function vault(input: string, encrypt: boolean): Promise<string> {
     child.stdin?.on("error", () => {}).end(input);
   });
 }
+function lanHost(host: string) {
+  if (/^[a-z0-9-]+\.local$/.test(host)) return true;
+  if (!isIPv4(host)) return false;
+  const [a, b] = host.split(".").map(Number);
+  return (
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  );
+}
 export function endpoint(id: string, url: string, key = "") {
   const provider = catalog.find((x) => x.id === id);
   check(provider, "Unknown provider.");
@@ -60,12 +69,57 @@ export function endpoint(id: string, url: string, key = "") {
           (["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
             (id === "ollama" &&
               !key &&
-              /^[a-z0-9-]+\.local$/.test(u.hostname) &&
+              lanHost(u.hostname) &&
               u.port === "11434" &&
               /^\/v1\/?$/.test(u.pathname))))),
-    "Use HTTPS or loopback HTTP. Only keyless Ollama supports http://host.local:11434/v1.",
+    "Use HTTPS or loopback HTTP. Keyless Ollama also accepts a .local host or private IPv4 address on port 11434 at /v1.",
   );
   return u.href.replace(/\/+$/, "");
+}
+// Ollama can spend minutes on reasoning before producing the first content
+// token. Read the stream as it arrives and keep only the final answer.
+async function readCompletion(res: Response) {
+  check(res.body, "Empty Ollama stream.");
+  let content = "",
+    pending = "",
+    finish = "",
+    usage,
+    bytes = 0;
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      check(bytes <= 16000000, "Ollama stream exceeded its size limit.");
+      pending += value;
+      const lines = pending.split("\n");
+      pending = lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") {
+          check(finish, "Ollama stream ended without a finish reason.");
+          return {
+            usage,
+            choices: [{ message: { content }, finish_reason: finish }],
+          };
+        }
+        const chunk = JSON.parse(data);
+        usage = chunk.usage ?? usage;
+        const choice = chunk.choices?.[0];
+        finish = choice?.finish_reason ?? finish;
+        content += choice?.delta?.content ?? "";
+        check(
+          content.length <= 32000,
+          "Ollama answer exceeded the response size limit.",
+        );
+      }
+    }
+    throw new Problem("Ollama stream was interrupted.");
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 export async function request(
   id: string,
@@ -74,6 +128,8 @@ export async function request(
   model?: string,
   task?: {
     prompt: string;
+    longCompletion?: boolean;
+    onUsage?: (tokens: number | null, cost: number | null) => void;
     signal: AbortSignal;
     accept: (text: string, tokens: number | null, cost: number | null) => void;
   },
@@ -82,7 +138,8 @@ export async function request(
     "Content-Type": "application/json",
   };
   let path = "/models";
-  const limit = task ? 4096 : id === "ollama" ? 512 : 128;
+  const streaming = id === "ollama" && task?.longCompletion;
+  const limit = streaming ? 16384 : task ? 4096 : id === "ollama" ? 512 : 128;
   const prompt = task?.prompt ?? "Reply with the single word OK.";
   const messages = [{ role: "user", content: prompt }];
   let body: unknown;
@@ -110,7 +167,14 @@ export async function request(
         body = { model, input: prompt, max_output_tokens: limit, store: false };
       } else {
         path = "/chat/completions";
-        body = { model, messages, max_tokens: limit };
+        body = {
+          model,
+          messages,
+          max_tokens: limit,
+          ...(streaming
+            ? { stream: true, stream_options: { include_usage: true } }
+            : {}),
+        };
       }
     }
   }
@@ -132,6 +196,11 @@ export async function request(
             ? ". Check quota or retry later."
             : ". Check your endpoint and model access."),
     );
+    if (
+      streaming &&
+      res.headers.get("content-type")?.includes("text/event-stream")
+    )
+      return readCompletion(res);
     return res.json();
   }
   if (!model && id === "openrouter") await send("/key");
@@ -148,6 +217,20 @@ export async function request(
             ? data.output?.find((p: { type: string }) => p.type === "message")
                 ?.content?.[0]?.text
             : data.choices?.[0]?.message?.content;
+    const u = data.usage;
+    const total =
+      u?.total_tokens ??
+      data.usageMetadata?.totalTokenCount ??
+      u?.input_tokens + u?.output_tokens;
+    const tokens = Number.isSafeInteger(total) && total >= 0 ? total : null;
+    const cost = Number.isFinite(u?.cost) && u.cost >= 0 ? u.cost : null;
+    task?.onUsage?.(tokens, cost);
+    check(
+      data.choices?.[0]?.finish_reason !== "length",
+      "Model reached its " +
+        limit +
+        "-token limit before completing the response.",
+    );
     check(
       typeof output === "string" && output.trim(),
       "No text returned. Choose a text model or check the provider’s token limits.",
@@ -157,16 +240,7 @@ export async function request(
         output.length <= 32000 && (!key || !output.includes(key)),
         "Invalid provider output.",
       );
-      const u = data.usage;
-      const tokens =
-        u?.total_tokens ??
-        data.usageMetadata?.totalTokenCount ??
-        u?.input_tokens + u?.output_tokens;
-      task.accept(
-        output,
-        Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null,
-        Number.isFinite(u?.cost) && u.cost >= 0 ? u.cost : null,
-      );
+      task.accept(output, tokens, cost);
     }
     return [];
   }
@@ -330,6 +404,7 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
       role: Role,
       prompt: string,
       signal: AbortSignal,
+      onUsage?: (tokens: number | null, cost: number | null) => void,
     ) {
       const assignment = config.assignments[role];
       const c = config.connections.find((x) => x.id === assignment?.provider);
@@ -343,6 +418,8 @@ export function registerModels(app: FastifyInstance, db: DatabaseSync) {
         await request(c.id, c.url, key, assignment.model, {
           prompt,
           signal,
+          longCompletion: true,
+          onUsage,
           accept(text, tokens, cost) {
             result = { text, tokens, cost };
           },

@@ -4,7 +4,7 @@ import { advance, approve, initialize, readPlan } from "../src/server/live.ts";
 import { fixture } from "../src/server/attempts.ts";
 import { readFileSync } from "node:fs";
 import { containers } from "./docker-double.mjs";
-import { done } from "../src/shared/engine.ts";
+import { done, exportHandoff } from "../src/shared/engine.ts";
 const inputs = Object.fromEntries(
   ["brief.md", "invoices.csv", "shipments.csv"].map((x) => [
     x,
@@ -216,16 +216,8 @@ test(
     assert.equal(r.live.calls.at(-1).tokens, 80);
     assert.deepEqual(requests, ["planner", "worker", "worker"]);
     const file = join(dir, "bundle.json");
-    writeFileSync(
-      file,
-      JSON.stringify({
-        inputs: r.inputs,
-        cents: r.cents,
-        rows: r.output,
-        build: r.live.candidates.at(-1),
-        frozen: r.live.frozen,
-      }),
-    );
+    assert.throws(() => exportHandoff(paused), /completed live run/);
+    writeFileSync(file, exportHandoff(r));
     assert.match(
       String(execFileSync(process.execPath, [...docker, "src/cli/verify.ts", file])),
       /reproduced/,

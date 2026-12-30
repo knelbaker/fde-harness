@@ -148,9 +148,13 @@ export async function advance(
       AbortSignal.any([
         signal,
         AbortSignal.timeout(
-          l.assignments[role]?.provider === "ollama" ? 300000 : 60000,
+          l.assignments[role]?.provider === "ollama" ? 900000 : 60000,
         ),
       ]),
+      (tokens, cost) => {
+        call.tokens = tokens;
+        call.cost = cost;
+      },
     );
     signal.throwIfAborted();
     call.tokens = result.tokens;

@@ -99,12 +99,33 @@ test(
   },
 );
 
-import { endpoint } from "../src/server/providers.ts";
-test("LAN HTTP is limited to keyless Ollama on a named local host", () => {
+import { endpoint, request } from "../src/server/providers.ts";
+test("LAN HTTP is limited to keyless Ollama on .local or private IPv4 hosts", () => {
   const base = "http://inference.local:11434/v1";
   assert.equal(endpoint("ollama", base + "/"), base);
   assert.throws(() => endpoint("ollama", base, "secret"));
   assert.throws(() => endpoint("custom", base));
+  for (const host of [
+    "10.0.0.1",
+    "172.16.0.1",
+    "172.31.255.254",
+    "192.168.1.2",
+  ]) {
+    const url = "http://" + host + ":11434/v1";
+    assert.equal(endpoint("ollama", url), url);
+    assert.throws(() => endpoint("ollama", url, "secret"));
+    assert.throws(() => endpoint("custom", url));
+  }
+  for (const host of [
+    "172.15.0.1",
+    "172.32.0.1",
+    "192.169.0.1",
+    "169.254.169.254",
+    "10.0.0.1.example",
+    "192.0.2.1",
+  ]) {
+    assert.throws(() => endpoint("ollama", "http://" + host + ":11434/v1"));
+  }
   for (const bad of [
     base + "?key=x",
     base + "/extra",
@@ -112,4 +133,58 @@ test("LAN HTTP is limited to keyless Ollama on a named local host", () => {
     base.replace(".local", ".example"),
   ])
     assert.throws(() => endpoint("ollama", bad));
+});
+
+test("live Ollama consumes split stream frames, keeps usage and rejects partial builds", async (t) => {
+  let finish = "stop",
+    interrupt = false;
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.stream, true);
+    assert.equal(body.stream_options.include_usage, true);
+    assert.equal(body.max_tokens, 16384);
+    const frames = [
+      { choices: [{ delta: { reasoning: "internal" } }] },
+      { choices: [{ delta: { content: "first " } }] },
+      { choices: [{ delta: { content: "¢" }, finish_reason: finish }] },
+      { choices: [], usage: { total_tokens: 6123 } },
+    ];
+    const bytes = new TextEncoder().encode(
+      frames.map((x) => "data: " + JSON.stringify(x) + "\r\n\r\n").join("") +
+        (interrupt ? "" : "data: [DONE]\n\n"),
+    );
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+    });
+  });
+  let answer, usage;
+  const call = () =>
+    request("ollama", "http://localhost:11434/v1", "", "local", {
+      signal: new AbortController().signal,
+      prompt: "Test",
+      longCompletion: true,
+      onUsage(tokens) {
+        usage = tokens;
+      },
+      accept(text) {
+        answer = text;
+      },
+    });
+  await call();
+  assert.equal(answer, "first ¢");
+  assert.equal(usage, 6123);
+  answer = usage = undefined;
+  finish = "length";
+  await assert.rejects(call(), /token limit/);
+  assert.equal(usage, 6123);
+  assert.equal(answer, undefined);
+  interrupt = true;
+  await assert.rejects(call(), /interrupted/);
+  assert.equal(answer, undefined);
 });
